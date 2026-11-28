@@ -1,9 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Hash } from "lucide-react";
+import { Hash, Maximize2, Minus, Plus } from "lucide-react";
 import { cx } from "@/components/ui";
 import { fundById, funds, type Fund } from "@/lib/data";
 import { money, moneyShort, date } from "@/lib/format";
@@ -213,92 +213,133 @@ function StructureMap({ st, fund, nav, navDate, sel, onSel }: { st: FundStructur
   const rowY = 200;
   const H = rowY + NH + 8;
   const fundNode = st.nodes[0];
+  // The map is drawn at its natural size (100%) so a small structure isn't blown up to fill the box;
+  // zoom changes that size, and Fit sizes it to the box.
+  const box = useRef<HTMLDivElement>(null);
+  const [zoom, setZoom] = useState(1);
+  const step = (d: number) => setZoom((z) => Math.min(2, Math.max(0.4, Math.round((z + d) * 10) / 10)));
+  const fit = () => {
+    const w = (box.current?.clientWidth ?? W) - 24;
+    setZoom(Math.min(2, Math.max(0.4, Math.floor((w / W) * 100) / 100)));
+  };
+  // A structure wider than the box starts fitted; a small one stays at 100%.
+  useEffect(() => {
+    const w = (box.current?.clientWidth ?? W) - 24;
+    if (W > w) setZoom(Math.max(0.4, Math.floor((w / W) * 100) / 100));
+  }, [W]);
+  const btn = "flex h-7 w-7 items-center justify-center rounded-[6px] text-stone-500 hover:bg-stone-100 hover:text-ink-900 disabled:opacity-40";
   return (
-    <div className="overflow-x-auto rounded-[10px] border border-stone-200 p-3 max-md:hidden">
-      <svg viewBox={`0 0 ${W} ${H}`} className="mx-auto block h-auto w-full" style={{ minWidth: 820 }} role="img" aria-label="Ownership structure of the vehicle">
-        {kids.map((c, i) => {
-          const x2 = 4 + i * (NW + GAP) + NW / 2;
-          const x1 = W / 2;
-          const y1 = 4 + 92;
-          const y2 = rowY;
-          const my = (y1 + y2) / 2;
-          return (
-            <g key={c.id}>
-              <path d={`M${x1},${y1} C${x1},${my} ${x2},${my} ${x2},${y2}`} fill="none" stroke="var(--d-text-3)" strokeWidth={1.2} />
-              <rect x={x2 - 24} y={my + 8} width={48} height={18} rx={9} fill="var(--d-bg)" stroke="var(--d-line)" />
-              <text x={x2} y={my + 21} textAnchor="middle" fontSize={11} fontWeight={600} fill="var(--d-text)">
-                {c.pct !== undefined ? `${c.pct}%` : "?"}
-              </text>
-            </g>
-          );
-        })}
-        <g onClick={() => onSel(fundNode.id)} className="cursor-pointer">
-          <rect
-            x={fx}
-            y={4}
-            width={NW}
-            height={92}
-            rx={8}
-            fill="var(--d-surface)"
-            stroke={sel === fundNode.id ? "var(--tenant-accent)" : "var(--d-line-strong)"}
-            strokeWidth={sel === fundNode.id ? 2 : 1}
-          />
-          <text x={fx + 14} y={28} fontSize={13} fontWeight={600} fill="var(--d-text)">
-            {fund.shortName}
-          </text>
-          <text x={fx + 14} y={46} fontSize={11.5} fill="var(--d-text-2)">
-            {fund.legalForm.length > 30 ? fund.legalForm.slice(0, 29) + "…" : fund.legalForm} · {ccy}
-          </text>
-          <text x={fx + 14} y={66} fontSize={11.5} fill="var(--d-text-2)">
-            Ledger NAV {moneyShort(nav, ccy)}
-          </text>
-          <text x={fx + 14} y={84} fontSize={11.5} fill="var(--d-text-3)">
-            at {date(navDate)}
-          </text>
-        </g>
-        {kids.map((c, i) => {
-          const x = 4 + i * (NW + GAP);
-          const b = blockers(c);
-          const on = sel === c.id;
-          const acc = accountsState(c);
-          return (
-            <g key={c.id} onClick={() => onSel(c.id)} className="cursor-pointer" role="button" aria-label={`${c.name}${b.length ? ", blocks the NAV" : ""}`}>
-              <rect
-                x={x}
-                y={rowY}
-                width={NW}
-                height={NH}
-                rx={8}
-                fill="var(--d-surface)"
-                stroke={b.length && c.registered !== false ? "var(--d-neg, #c0392b)" : on ? "var(--tenant-accent)" : "var(--d-line-strong)"}
-                strokeDasharray={c.registered === false ? "5 4" : undefined}
-                strokeWidth={on || (b.length && c.registered !== false) ? 2 : 1}
-              />
-              <text x={x + 12} y={rowY + 22} fontSize={12} fontWeight={600} fill="var(--d-text)">
-                {c.name.length > 30 ? c.name.slice(0, 29) + "…" : c.name}
-              </text>
-              <text x={x + 12} y={rowY + 40} fontSize={11} fill="var(--d-text-2)">
-                Cost {moneyShort(c.cost ?? 0, ccy)}
-                {c.loan ? ` + loan ${moneyShort(c.loan, ccy)}` : ""}
-              </text>
-              <text x={x + 12} y={rowY + 56} fontSize={11} fill="var(--d-text-3)">
-                {c.registered === false ? "Ownership not recorded" : c.metric}
-              </text>
-              <text x={x + 12} y={rowY + 76} fontSize={11} fill={acc === "Approved" ? "var(--color-up)" : acc === "Late or missing" ? "var(--d-neg, #c0392b)" : "var(--d-text-2)"}>
-                Accounts: {acc}
-              </text>
-              <text x={x + 12} y={rowY + 92} fontSize={11} fill={c.valuation?.status === "Approved" ? "var(--color-up)" : "var(--d-text-2)"}>
-                Valuation: {c.valuation?.status ?? "—"}
-              </text>
-              {b.length > 0 && (
-                <text x={x + 12} y={rowY + 108} fontSize={11} fontWeight={600} fill={c.registered === false ? "var(--d-text-3)" : "var(--d-neg, #c0392b)"}>
-                  {c.registered === false ? "Not registered" : `Blocks NAV · ${b[0]}`}
+    <div className="relative rounded-[10px] border border-stone-200 max-md:hidden">
+      <div role="group" aria-label="Zoom" className="absolute right-2 top-2 z-10 flex items-center gap-0.5 rounded-[8px] border border-stone-200 bg-white p-0.5">
+        <button aria-label="Zoom out" title="Zoom out" disabled={zoom <= 0.4} onClick={() => step(-0.1)} className={btn}>
+          <Minus size={14} />
+        </button>
+        <button
+          aria-label="Reset to 100%"
+          title="Reset to 100%"
+          onClick={() => setZoom(1)}
+          className="num h-7 min-w-[46px] rounded-[6px] px-1 text-[12px] font-semibold text-ink-900 hover:bg-stone-100"
+        >
+          {Math.round(zoom * 100)}%
+        </button>
+        <button aria-label="Zoom in" title="Zoom in" disabled={zoom >= 2} onClick={() => step(0.1)} className={btn}>
+          <Plus size={14} />
+        </button>
+        <button aria-label="Fit to the box" title="Fit to the box" onClick={fit} className={btn}>
+          <Maximize2 size={13} />
+        </button>
+      </div>
+      <div ref={box} className="overflow-auto p-3 pt-12" style={{ maxHeight: 640 }}>
+        <svg viewBox={`0 0 ${W} ${H}`} width={W * zoom} height={H * zoom} className="mx-auto block shrink-0" role="img" aria-label="Ownership structure of the vehicle">
+          {kids.map((c, i) => {
+            const x2 = 4 + i * (NW + GAP) + NW / 2;
+            const x1 = W / 2;
+            const y1 = 4 + 92;
+            const y2 = rowY;
+            const my = (y1 + y2) / 2;
+            return (
+              <g key={c.id}>
+                <path d={`M${x1},${y1} C${x1},${my} ${x2},${my} ${x2},${y2}`} fill="none" stroke="var(--d-text-3)" strokeWidth={1.2} />
+                <rect x={x2 - 24} y={my + 8} width={48} height={18} rx={9} fill="var(--d-bg)" stroke="var(--d-line)" />
+                <text x={x2} y={my + 21} textAnchor="middle" fontSize={11} fontWeight={600} fill="var(--d-text)">
+                  {c.pct !== undefined ? `${c.pct}%` : "?"}
                 </text>
-              )}
-            </g>
-          );
-        })}
-      </svg>
+              </g>
+            );
+          })}
+          <g onClick={() => onSel(fundNode.id)} className="cursor-pointer">
+            <rect
+              x={fx}
+              y={4}
+              width={NW}
+              height={92}
+              rx={8}
+              fill="var(--d-surface)"
+              stroke={sel === fundNode.id ? "var(--tenant-accent)" : "var(--d-line-strong)"}
+              strokeWidth={sel === fundNode.id ? 2 : 1}
+            />
+            <text x={fx + 14} y={28} fontSize={13} fontWeight={600} fill="var(--d-text)">
+              {fund.shortName}
+            </text>
+            <text x={fx + 14} y={46} fontSize={11.5} fill="var(--d-text-2)">
+              {fund.legalForm.length > 30 ? fund.legalForm.slice(0, 29) + "…" : fund.legalForm} · {ccy}
+            </text>
+            <text x={fx + 14} y={66} fontSize={11.5} fill="var(--d-text-2)">
+              Ledger NAV {moneyShort(nav, ccy)}
+            </text>
+            <text x={fx + 14} y={84} fontSize={11.5} fill="var(--d-text-3)">
+              at {date(navDate)}
+            </text>
+          </g>
+          {kids.map((c, i) => {
+            const x = 4 + i * (NW + GAP);
+            const b = blockers(c);
+            const on = sel === c.id;
+            const acc = accountsState(c);
+            return (
+              <g key={c.id} onClick={() => onSel(c.id)} className="cursor-pointer" role="button" aria-label={`${c.name}${b.length ? ", blocks the NAV" : ""}`}>
+                <rect
+                  x={x}
+                  y={rowY}
+                  width={NW}
+                  height={NH}
+                  rx={8}
+                  fill="var(--d-surface)"
+                  stroke={b.length && c.registered !== false ? "var(--d-neg, #c0392b)" : on ? "var(--tenant-accent)" : "var(--d-line-strong)"}
+                  strokeDasharray={c.registered === false ? "5 4" : undefined}
+                  strokeWidth={on || (b.length && c.registered !== false) ? 2 : 1}
+                />
+                <text x={x + 12} y={rowY + 22} fontSize={12} fontWeight={600} fill="var(--d-text)">
+                  {c.name.length > 30 ? c.name.slice(0, 29) + "…" : c.name}
+                </text>
+                <text x={x + 12} y={rowY + 40} fontSize={11} fill="var(--d-text-2)">
+                  Cost {moneyShort(c.cost ?? 0, ccy)}
+                  {c.loan ? ` + loan ${moneyShort(c.loan, ccy)}` : ""}
+                </text>
+                <text x={x + 12} y={rowY + 56} fontSize={11} fill="var(--d-text-3)">
+                  {c.registered === false ? "Ownership not recorded" : c.metric}
+                </text>
+                <text
+                  x={x + 12}
+                  y={rowY + 76}
+                  fontSize={11}
+                  fill={acc === "Approved" ? "var(--color-up)" : acc === "Late or missing" ? "var(--d-neg, #c0392b)" : "var(--d-text-2)"}
+                >
+                  Accounts: {acc}
+                </text>
+                <text x={x + 12} y={rowY + 92} fontSize={11} fill={c.valuation?.status === "Approved" ? "var(--color-up)" : "var(--d-text-2)"}>
+                  Valuation: {c.valuation?.status ?? "—"}
+                </text>
+                {b.length > 0 && (
+                  <text x={x + 12} y={rowY + 108} fontSize={11} fontWeight={600} fill={c.registered === false ? "var(--d-text-3)" : "var(--d-neg, #c0392b)"}>
+                    {c.registered === false ? "Not registered" : `Blocks NAV · ${b[0]}`}
+                  </text>
+                )}
+              </g>
+            );
+          })}
+        </svg>
+      </div>
     </div>
   );
 }
