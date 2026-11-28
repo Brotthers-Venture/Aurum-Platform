@@ -2,16 +2,17 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Hash } from "lucide-react";
 import { cx } from "@/components/ui";
-import { fundById } from "@/lib/data";
+import { fundById, funds, type Fund } from "@/lib/data";
 import { money, moneyShort, date } from "@/lib/format";
-import { accountsState, blockers, companies, ledgerNav, nodeById, PERIOD, progress, STRUCTURE, type ItemStatus, type Node } from "@/lib/nav-admin";
+import { TODAY } from "@/lib/accounting/engine";
+import { bankPosition, useStatements } from "@/lib/bank-statements";
+import { accountsState, blockers, ledgerCash, ledgerNav, progressOf, structureFor, type FundStructure, type ItemStatus, type Node } from "@/lib/nav-admin";
 
-const fund = fundById(PERIOD.fundId)!;
-const ccy = fund.currency;
-const LAST_NAV_DATE = "2026-06-30";
-const lastNav = ledgerNav(fund.id, LAST_NAV_DATE);
+/** The ledger NAV shown beside a period: the quarter end before it, or today when no period is set up. */
+const lastNavDate = (st: FundStructure) => (st.period ? "2026-06-30" : TODAY);
 
 const NW = 232;
 const NH = 118;
@@ -30,60 +31,103 @@ const itemTone: Record<ItemStatus, string> = {
  * period (accounts, operating data, valuation) and whether it stops the NAV from being made official.
  */
 export function NavOverview() {
+  const params = useSearchParams();
+  const router = useRouter();
+  const fundId = funds.some((f) => f.id === params.get("fund")) ? params.get("fund")! : "fip-horizonte";
+  return <FundNav key={fundId} fundId={fundId} onFund={(id) => router.replace(`/admin/fund/nav?fund=${id}`)} />;
+}
+
+function FundNav({ fundId, onFund }: { fundId: string; onFund: (id: string) => void }) {
+  const fund = fundById(fundId)!;
+  const st = structureFor(fundId);
+  const companies = st.nodes.filter((n) => n.kind === "company");
   const [view, setView] = useState<"map" | "list">("map");
-  const [sel, setSel] = useState("lt-norte");
-  const p = progress();
+  const [sel, setSel] = useState(companies.find((c) => blockers(c).length)?.id ?? st.nodes[0].id);
+  const p = progressOf(st.nodes);
   const blocking = companies.filter((c) => blockers(c).length);
-  const node = nodeById(sel) ?? STRUCTURE[0];
+  const node = st.nodes.find((n) => n.id === sel) ?? st.nodes[0];
+  const navDate = lastNavDate(st);
+  const nav = ledgerNav(fundId, navDate);
 
   return (
     <div className="space-y-5">
       {/* header: vehicle, period, classification in words */}
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-stone-200 pb-5">
         <div>
-          <div className="text-[12px] text-stone-500">NAV administration · {PERIOD.frequency}</div>
+          <label className="flex items-center gap-2 text-[12px] text-stone-500">
+            NAV administration ·
+            <select
+              aria-label="Fund"
+              value={fundId}
+              onChange={(e) => onFund(e.target.value)}
+              className="h-7 max-w-[300px] rounded-[6px] border border-stone-200 bg-white px-1.5 text-[12.5px] font-semibold text-ink-900"
+            >
+              {funds.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.shortName}
+                </option>
+              ))}
+            </select>
+          </label>
           <h1 className="mt-1 text-[26px] font-semibold tracking-[-0.015em] text-ink-900">{fund.shortName}</h1>
           <p className="mt-1 text-[13px] text-stone-600">
-            {PERIOD.label} · valuation date {date(PERIOD.valuationDate)} · approval due {date(PERIOD.approvalDeadline)} · publication {date(PERIOD.publication)}
+            {st.period
+              ? `${st.period.label} · ${st.period.frequency.toLowerCase()} · valuation date ${date(st.period.valuationDate)} · approval due ${date(st.period.approvalDeadline)} · publication ${date(st.period.publication)}`
+              : `${fund.legalForm} · ${fund.currency} · no NAV period set up yet`}
           </p>
         </div>
         <div className="text-right">
           <div className="inline-flex items-center rounded-full border border-stone-300 px-2.5 py-1 text-[12px] font-semibold text-ink-900">
-            Preliminary NAV not calculated — {blocking.length} {blocking.length === 1 ? "company blocks" : "companies block"} it
+            {st.period
+              ? `Preliminary NAV not calculated — ${blocking.length} ${blocking.length === 1 ? "company blocks" : "companies block"} it`
+              : "No NAV period — companies not registered"}
           </div>
           <div className="mt-2 text-[12.5px] text-stone-500">
-            Ledger NAV at {date(LAST_NAV_DATE)} <span className="num font-semibold text-ink-900">{money(lastNav, ccy)}</span>
+            Ledger NAV at {date(navDate)} <span className="num font-semibold text-ink-900">{money(nav, fund.currency)}</span>
           </div>
         </div>
       </div>
 
-      <p className="rounded-[6px] border border-dashed border-stone-300 px-3 py-2 text-[12px] text-stone-600">
-        Prototype for review. The vehicle, its currency, the ledger NAV and each company&apos;s cost come from the platform&apos;s records. Ownership, documents, exceptions and
-        valuation statuses are demo data until the entity registry is in the database.
-      </p>
+      {st.demo ? (
+        <p className="rounded-[6px] border border-dashed border-stone-300 px-3 py-2 text-[12px] text-stone-600">
+          Prototype for review. The vehicle, its currency, the ledger NAV, fund cash and each company&apos;s cost come from the platform&apos;s records. Ownership, documents,
+          exceptions and valuation statuses are demo data until the entity registry is in the database.
+        </p>
+      ) : (
+        <p className="rounded-[6px] border border-dashed border-stone-300 px-3 py-2 text-[12px] text-stone-600">
+          These companies are the investments on this fund&apos;s capital calls, with their cost. Registering them (ownership, accountant, what each sends per period) and opening a
+          NAV period come with the entity registry in the database.
+        </p>
+      )}
+
+      <FundCash fund={fund} />
 
       {/* progress strip: each step of the period */}
-      <ol className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-5">
-        {[
-          { label: "Documents received", value: `${p.received} of ${p.items}`, done: p.received / p.items, bad: false },
-          { label: "Accounts approved", value: `${p.accountsApproved} of ${p.companies}`, done: p.accountsApproved / p.companies, bad: false },
-          { label: "Exceptions open", value: String(p.open), done: p.open ? 1 : 0, bad: p.open > 0 },
-          { label: "Valuations approved", value: `${p.valued} of ${p.companies}`, done: p.valued / p.companies, bad: false },
-          { label: "NAV approval", value: "Not started", done: 0, bad: false },
-        ].map((s) => (
-          <li key={s.label}>
-            <span className="block h-1 overflow-hidden rounded-full bg-stone-100">
-              <span className={cx("block h-full rounded-full", s.bad ? "bg-negative" : "bg-[var(--color-up)]")} style={{ width: `${Math.round(s.done * 100)}%` }} />
-            </span>
-            <span className="mt-1.5 block text-[12px] text-stone-500">{s.label}</span>
-            <span className={cx("num block text-[14px] font-semibold", s.bad ? "text-negative" : "text-ink-900")}>{s.value}</span>
-          </li>
-        ))}
-      </ol>
+      {st.period && (
+        <ol className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-5">
+          {[
+            { label: "Documents received", value: `${p.received} of ${p.items}`, done: p.received / Math.max(1, p.items), bad: false },
+            { label: "Accounts approved", value: `${p.accountsApproved} of ${p.companies}`, done: p.accountsApproved / Math.max(1, p.companies), bad: false },
+            { label: "Exceptions open", value: String(p.open), done: p.open ? 1 : 0, bad: p.open > 0 },
+            { label: "Valuations approved", value: `${p.valued} of ${p.companies}`, done: p.valued / Math.max(1, p.companies), bad: false },
+            { label: "NAV approval", value: "Not started", done: 0, bad: false },
+          ].map((x) => (
+            <li key={x.label}>
+              <span className="block h-1 overflow-hidden rounded-full bg-stone-100">
+                <span className={cx("block h-full rounded-full", x.bad ? "bg-negative" : "bg-[var(--color-up)]")} style={{ width: `${Math.round(x.done * 100)}%` }} />
+              </span>
+              <span className="mt-1.5 block text-[12px] text-stone-500">{x.label}</span>
+              <span className={cx("num block text-[14px] font-semibold", x.bad ? "text-negative" : "text-ink-900")}>{x.value}</span>
+            </li>
+          ))}
+        </ol>
+      )}
 
       <div className="flex flex-wrap items-center gap-3">
         <h2 className="text-[15px] font-semibold text-ink-900">Structure</h2>
-        <span className="text-[12px] text-stone-500">Red outline: the company stops the NAV from becoming official.</span>
+        <span className="text-[12px] text-stone-500">
+          {st.period ? "Red outline: the company stops the NAV from becoming official." : `${companies.length} investments from the capital calls.`}
+        </span>
         <div role="group" aria-label="View" className="ml-auto flex rounded-[8px] border border-stone-200 p-0.5">
           {(["map", "list"] as const).map((v) => (
             <button
@@ -102,29 +146,73 @@ export function NavOverview() {
         <div className="min-w-0">
           {view === "map" ? (
             <>
-              <StructureMap sel={sel} onSel={setSel} />
+              <StructureMap st={st} fund={fund} nav={nav} navDate={navDate} sel={sel} onSel={setSel} />
               {/* phones get the list: the map needs width to be readable */}
               <div className="md:hidden">
-                <StructureList sel={sel} onSel={setSel} />
+                <StructureList st={st} fund={fund} sel={sel} onSel={setSel} />
               </div>
             </>
           ) : (
-            <StructureList sel={sel} onSel={setSel} />
+            <StructureList st={st} fund={fund} sel={sel} onSel={setSel} />
           )}
         </div>
-        <CompanyPanel n={node} />
+        <CompanyPanel n={node} st={st} />
       </div>
     </div>
   );
 }
 
-function StructureMap({ sel, onSel }: { sel: string; onSel: (id: string) => void }) {
-  const kids = companies;
+/**
+ * Fund cash: what the fund's own books say (ledger account 1000) beside what the bank statements say, and the
+ * difference. SPE cash is not here: it sits inside each company and reaches the fund through its valuation.
+ */
+function FundCash({ fund }: { fund: Fund }) {
+  const statements = useStatements();
+  const pos = bankPosition(statements, fund.id);
+  const cash = ledgerCash(fund.id);
+  const recorded = pos.accounts.length - pos.missing.length;
+  const diff = recorded ? cash - pos.total : 0;
+  const matched = recorded > 0 && !pos.missing.length && Math.abs(diff) < 0.005;
+  return (
+    <section aria-label="Fund cash" className="grid gap-x-6 gap-y-2 rounded-[10px] border border-stone-200 px-4 py-3 text-[12.5px] sm:grid-cols-[repeat(3,auto)_1fr]">
+      <div>
+        <div className="text-stone-500">Fund cash · ledger at {date(TODAY)}</div>
+        <div className="num text-[15px] font-semibold text-ink-900">{money(cash, fund.currency)}</div>
+      </div>
+      <div>
+        <div className="text-stone-500">Bank statements{pos.asOf ? ` · as of ${date(pos.asOf)}` : ""}</div>
+        <div className="num text-[15px] font-semibold text-ink-900">{recorded ? money(pos.total, fund.currency) : "None recorded"}</div>
+      </div>
+      <div>
+        <div className="text-stone-500">Difference</div>
+        <div className={cx("num text-[15px] font-semibold", !recorded ? "text-stone-500" : matched ? "text-[var(--color-up)]" : "text-negative")}>
+          {recorded ? money(diff, fund.currency) : "—"}
+        </div>
+      </div>
+      <p className="self-center text-stone-600 sm:text-right">
+        {!pos.accounts.length
+          ? "No bank account on file for this fund."
+          : matched
+            ? "Reconciled to the bank."
+            : pos.missing.length
+              ? `Not reconciled: no statement recorded for ${pos.missing.map((a) => `${a.institution} ••${a.mask}`).join(", ")}. `
+              : "Not reconciled: the books and the bank differ. "}
+        <Link href="/admin/fund/banking" className="font-semibold text-ink-900 hover:underline">
+          Banking
+        </Link>
+      </p>
+    </section>
+  );
+}
+
+function StructureMap({ st, fund, nav, navDate, sel, onSel }: { st: FundStructure; fund: Fund; nav: number; navDate: string; sel: string; onSel: (id: string) => void }) {
+  const ccy = fund.currency;
+  const kids = st.nodes.filter((n) => n.kind === "company");
   const W = kids.length * (NW + GAP) - GAP + 8;
   const fx = W / 2 - NW / 2;
   const rowY = 200;
   const H = rowY + NH + 8;
-  const fundNode = STRUCTURE[0];
+  const fundNode = st.nodes[0];
   return (
     <div className="overflow-x-auto rounded-[10px] border border-stone-200 p-3 max-md:hidden">
       <svg viewBox={`0 0 ${W} ${H}`} className="mx-auto block h-auto w-full" style={{ minWidth: 820 }} role="img" aria-label="Ownership structure of the vehicle">
@@ -139,7 +227,7 @@ function StructureMap({ sel, onSel }: { sel: string; onSel: (id: string) => void
               <path d={`M${x1},${y1} C${x1},${my} ${x2},${my} ${x2},${y2}`} fill="none" stroke="var(--d-text-3)" strokeWidth={1.2} />
               <rect x={x2 - 24} y={my + 8} width={48} height={18} rx={9} fill="var(--d-bg)" stroke="var(--d-line)" />
               <text x={x2} y={my + 21} textAnchor="middle" fontSize={11} fontWeight={600} fill="var(--d-text)">
-                {c.pct}%
+                {c.pct !== undefined ? `${c.pct}%` : "?"}
               </text>
             </g>
           );
@@ -156,16 +244,16 @@ function StructureMap({ sel, onSel }: { sel: string; onSel: (id: string) => void
             strokeWidth={sel === fundNode.id ? 2 : 1}
           />
           <text x={fx + 14} y={28} fontSize={13} fontWeight={600} fill="var(--d-text)">
-            {fundById(PERIOD.fundId)!.shortName}
+            {fund.shortName}
           </text>
           <text x={fx + 14} y={46} fontSize={11.5} fill="var(--d-text-2)">
-            FIP · CVM 175 · {fundById(PERIOD.fundId)!.currency}
+            {fund.legalForm.length > 30 ? fund.legalForm.slice(0, 29) + "…" : fund.legalForm} · {ccy}
           </text>
           <text x={fx + 14} y={66} fontSize={11.5} fill="var(--d-text-2)">
-            Ledger NAV {money(lastNav, ccy)}
+            Ledger NAV {moneyShort(nav, ccy)}
           </text>
           <text x={fx + 14} y={84} fontSize={11.5} fill="var(--d-text-3)">
-            at {date(LAST_NAV_DATE)}
+            at {date(navDate)}
           </text>
         </g>
         {kids.map((c, i) => {
@@ -182,8 +270,9 @@ function StructureMap({ sel, onSel }: { sel: string; onSel: (id: string) => void
                 height={NH}
                 rx={8}
                 fill="var(--d-surface)"
-                stroke={b.length ? "var(--d-neg, #c0392b)" : on ? "var(--tenant-accent)" : "var(--d-line-strong)"}
-                strokeWidth={on || b.length ? 2 : 1}
+                stroke={b.length && c.registered !== false ? "var(--d-neg, #c0392b)" : on ? "var(--tenant-accent)" : "var(--d-line-strong)"}
+                strokeDasharray={c.registered === false ? "5 4" : undefined}
+                strokeWidth={on || (b.length && c.registered !== false) ? 2 : 1}
               />
               <text x={x + 12} y={rowY + 22} fontSize={12} fontWeight={600} fill="var(--d-text)">
                 {c.name.length > 30 ? c.name.slice(0, 29) + "…" : c.name}
@@ -193,17 +282,17 @@ function StructureMap({ sel, onSel }: { sel: string; onSel: (id: string) => void
                 {c.loan ? ` + loan ${moneyShort(c.loan, ccy)}` : ""}
               </text>
               <text x={x + 12} y={rowY + 56} fontSize={11} fill="var(--d-text-3)">
-                {c.metric}
+                {c.registered === false ? "Ownership not recorded" : c.metric}
               </text>
               <text x={x + 12} y={rowY + 76} fontSize={11} fill={acc === "Approved" ? "var(--color-up)" : acc === "Late or missing" ? "var(--d-neg, #c0392b)" : "var(--d-text-2)"}>
                 Accounts: {acc}
               </text>
               <text x={x + 12} y={rowY + 92} fontSize={11} fill={c.valuation?.status === "Approved" ? "var(--color-up)" : "var(--d-text-2)"}>
-                Valuation: {c.valuation?.status}
+                Valuation: {c.valuation?.status ?? "—"}
               </text>
               {b.length > 0 && (
-                <text x={x + 12} y={rowY + 108} fontSize={11} fontWeight={600} fill="var(--d-neg, #c0392b)">
-                  Blocks NAV · {b[0]}
+                <text x={x + 12} y={rowY + 108} fontSize={11} fontWeight={600} fill={c.registered === false ? "var(--d-text-3)" : "var(--d-neg, #c0392b)"}>
+                  {c.registered === false ? "Not registered" : `Blocks NAV · ${b[0]}`}
                 </text>
               )}
             </g>
@@ -214,7 +303,9 @@ function StructureMap({ sel, onSel }: { sel: string; onSel: (id: string) => void
   );
 }
 
-function StructureList({ sel, onSel }: { sel: string; onSel: (id: string) => void }) {
+function StructureList({ st, fund, sel, onSel }: { st: FundStructure; fund: Fund; sel: string; onSel: (id: string) => void }) {
+  const ccy = fund.currency;
+  const companies = st.nodes.filter((n) => n.kind === "company");
   return (
     <div className="overflow-x-auto rounded-[10px] border border-stone-200">
       <table className="w-full min-w-[720px] text-[12.5px]">
@@ -238,11 +329,11 @@ function StructureList({ sel, onSel }: { sel: string; onSel: (id: string) => voi
                 className={cx("cursor-pointer border-b border-stone-100 last:border-0 hover:bg-stone-100/60", sel === c.id && "bg-stone-100")}
               >
                 <td className="px-4 py-2.5 font-semibold text-ink-900">{c.name}</td>
-                <td className="num px-2 py-2.5 text-right">{c.pct}%</td>
+                <td className="num px-2 py-2.5 text-right">{c.pct !== undefined ? `${c.pct}%` : "—"}</td>
                 <td className="num px-2 py-2.5 text-right">{money((c.cost ?? 0) + (c.loan ?? 0), ccy)}</td>
                 <td className="px-2 py-2.5">{accountsState(c)}</td>
-                <td className="px-2 py-2.5">{c.valuation?.status}</td>
-                <td className={cx("px-4 py-2.5", b.length ? "font-semibold text-negative" : "text-stone-500")}>{b.length ? b.join(" · ") : "No"}</td>
+                <td className="px-2 py-2.5">{c.valuation?.status ?? "—"}</td>
+                <td className={cx("px-4 py-2.5", b.length && c.registered !== false ? "font-semibold text-negative" : "text-stone-500")}>{b.length ? b.join(" · ") : "No"}</td>
               </tr>
             );
           })}
@@ -252,32 +343,46 @@ function StructureList({ sel, onSel }: { sel: string; onSel: (id: string) => voi
   );
 }
 
-function CompanyPanel({ n }: { n: Node }) {
+function CompanyPanel({ n, st }: { n: Node; st: FundStructure }) {
+  const period = st.period?.label ?? "No period";
   const b = blockers(n);
   return (
     <aside className="h-fit rounded-[10px] border border-stone-200" aria-label={n.name}>
       <div className="border-b border-stone-200 px-4 py-3">
         <h3 className="text-[14px] font-semibold text-ink-900">{n.name}</h3>
-        <p className="mt-0.5 text-[12px] text-stone-500">{n.kind === "fund" ? `Fund-level items · ${PERIOD.label}` : `${n.pct}% · ${n.instrument} · ${PERIOD.label}`}</p>
-        {b.length > 0 && <p className="mt-2 text-[12px] font-semibold text-negative">Stops the NAV: {b.join(" · ")}</p>}
+        <p className="mt-0.5 text-[12px] text-stone-500">
+          {n.kind === "fund"
+            ? `Fund-level items · ${period}`
+            : n.registered === false
+              ? `Investment on the capital calls · cost ${money(n.cost ?? 0, fundById(st.fundId)!.currency)}`
+              : `${n.pct}% · ${n.instrument} · ${period}`}
+        </p>
+        {b.length > 0 && n.registered !== false && <p className="mt-2 text-[12px] font-semibold text-negative">Stops the NAV: {b.join(" · ")}</p>}
+        {n.registered === false && (
+          <p className="mt-2 text-[12px] text-stone-600">
+            Not registered yet. Registering it records its legal name and tax ID, who owns it and how, its accountant and valuer, and what it sends each period.
+          </p>
+        )}
       </div>
 
-      <section className="px-4 py-3">
-        <h4 className="text-[12px] font-semibold text-stone-500">Requested for the period</h4>
-        <ul className="mt-1.5">
-          {n.items.map((i) => (
-            <li key={i.id} className="flex items-baseline justify-between gap-3 border-b border-stone-100 py-1.5 text-[12.5px] last:border-0">
-              <span className="min-w-0">
-                <span className="block text-ink-900">{i.label}</span>
-                <span className="block text-[11.5px] text-stone-500">
-                  {i.who} · due {date(i.due)}
+      {n.items.length > 0 && (
+        <section className="px-4 py-3">
+          <h4 className="text-[12px] font-semibold text-stone-500">Requested for the period</h4>
+          <ul className="mt-1.5">
+            {n.items.map((i) => (
+              <li key={i.id} className="flex items-baseline justify-between gap-3 border-b border-stone-100 py-1.5 text-[12.5px] last:border-0">
+                <span className="min-w-0">
+                  <span className="block text-ink-900">{i.label}</span>
+                  <span className="block text-[11.5px] text-stone-500">
+                    {i.who} · due {date(i.due)}
+                  </span>
                 </span>
-              </span>
-              <span className={cx("shrink-0 font-semibold", itemTone[i.status])}>{i.status}</span>
-            </li>
-          ))}
-        </ul>
-      </section>
+                <span className={cx("shrink-0 font-semibold", itemTone[i.status])}>{i.status}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {n.exceptions.length > 0 && (
         <section className="border-t border-stone-200 px-4 py-3">
@@ -311,6 +416,7 @@ function CompanyPanel({ n }: { n: Node }) {
 
       <section className="border-t border-stone-200 px-4 py-3 text-[12.5px]">
         <h4 className="text-[12px] font-semibold text-stone-500">People</h4>
+        {!n.people.length && <p className="mt-1 text-stone-500">Nobody assigned yet.</p>}
         <ul className="mt-1 space-y-0.5">
           {n.people.map((p) => (
             <li key={p.role + p.who}>

@@ -1,8 +1,7 @@
 import type { Metadata } from "next";
 import { Landmark, Link2 } from "lucide-react";
-import { Button, PageHeader, Panel, Status } from "@/components/ui";
-import { bankAccounts, fundById } from "@/lib/data";
-import { date } from "@/lib/format";
+import { Button, PageHeader } from "@/components/ui";
+import { BankPositions } from "@/components/fund/BankPositions";
 
 export const metadata: Metadata = { title: "Banking" };
 
@@ -12,7 +11,7 @@ export default function BankingPage() {
       <PageHeader
         eyebrow="Records"
         title="Banking"
-        description="Fund bank accounts used for subscriptions, capital calls and distributions."
+        description="Fund bank accounts, and each fund's cash on its books beside what the bank statements say."
         actions={
           <Button>
             <Link2 size={14} strokeWidth={1.8} /> Connect account
@@ -39,39 +38,8 @@ export default function BankingPage() {
         </Button>
       </div>
 
-      <Panel flush>
-        <table className="data-table">
-          <thead>
-            <tr>
-              <th>Account</th>
-              <th>Vehicle</th>
-              <th>Institution</th>
-              <th>Purpose</th>
-              <th>Currency</th>
-              <th>Connection</th>
-              <th>Last statement</th>
-            </tr>
-          </thead>
-          <tbody>
-            {bankAccounts.map((b) => (
-              <tr key={b.id}>
-                <td>
-                  <div className="font-semibold">{b.accountName}</div>
-                  <div className="font-mono text-[11px] text-stone-500">•••• {b.mask}</div>
-                </td>
-                <td className="text-stone-600">{fundById(b.fundId)!.shortName}</td>
-                <td className="text-stone-600">{b.institution}</td>
-                <td className="text-stone-600">{b.type}</td>
-                <td className="font-mono text-[12px]">{b.currency}</td>
-                <td>
-                  <Status value={b.connection} />
-                </td>
-                <td className="num text-stone-600">{date(b.lastStatement)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </Panel>
+      {/* Each fund's cash on its books beside what the bank statements say */}
+      <BankPositions />
     </div>
   );
 }

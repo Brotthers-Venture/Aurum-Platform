@@ -7,7 +7,7 @@
  */
 import { fundById } from "@/lib/data";
 import { schedules } from "@/lib/accounting/schedules";
-import { buildBooks, netAlloc } from "@/lib/accounting/engine";
+import { buildBooks, netAlloc, trialBalance, TODAY } from "@/lib/accounting/engine";
 
 export type Role = "Accountant" | "SPE representative" | "Investment manager" | "Independent valuer" | "Fund administrator";
 export type ItemStatus = "Approved" | "Received" | "Missing" | "Late" | "Not due";
@@ -30,6 +30,8 @@ export type Node = {
   /** a shareholder loan from the fund, held as its own asset */
   loan?: number;
   metric?: string;
+  /** false: known only as an investment on the fund's capital calls; ownership, people and reporting not set up */
+  registered?: boolean;
   people: { role: Role; who: string }[];
   items: Item[];
   exceptions: Exception[];
@@ -210,6 +212,7 @@ export const nodeById = (id: string) => STRUCTURE.find((n) => n.id === id);
 /** A company blocks the official NAV when it has an open material exception, late or missing items, or no approved valuation. */
 export function blockers(n: Node) {
   const out: string[] = [];
+  if (n.registered === false) return ["Not registered"];
   const material = n.exceptions.filter((e) => e.status === "Open" && e.severity === "Material").length;
   if (material) out.push(`${material} material ${material === 1 ? "exception" : "exceptions"} open`);
   const late = n.items.filter((i) => i.status === "Late" || i.status === "Missing").length;
@@ -219,6 +222,7 @@ export function blockers(n: Node) {
 }
 
 export const accountsState = (n: Node) => {
+  if (n.registered === false) return "Not set up";
   const acct = n.items.filter((i) => i.from === "Accountant");
   if (!acct.length) return "—";
   if (acct.every((i) => i.status === "Approved")) return "Approved";
@@ -240,4 +244,56 @@ export function progress() {
 export function ledgerNav(fundId: string, asOf: string) {
   const books = buildBooks(fundId, asOf);
   return books.partners.reduce((s, p) => s + p.called - p.distributed + netAlloc(p.alloc), 0);
+}
+
+/** Cash on the fund's own books (account 1000) at a date — from the existing ledger. */
+export function ledgerCash(fundId: string, asOf: string = TODAY) {
+  const books = buildBooks(fundId, asOf);
+  return trialBalance(books.journal, undefined, asOf).find((r) => r.account === "1000")?.balance ?? 0;
+}
+
+/** Investment names on a fund's capital calls, follow-ons ("X — reforço") folded into their asset. */
+function investmentNames(fundId: string) {
+  const names = (schedules[fundId] ?? []).flatMap((e) => (e.t === "call" ? e.investments.map((i) => i.name.split(" — ")[0]) : []));
+  return [...new Set(names)];
+}
+
+export type FundStructure = { fundId: string; nodes: Node[]; period?: Period; demo: boolean };
+
+/**
+ * A vehicle's structure for NAV administration. FIP Horizonte carries the demo registry; every other vehicle shows
+ * only what the platform knows for certain — the investments on its capital calls and their cost — as companies
+ * that still have to be registered.
+ */
+export function structureFor(fundId: string): FundStructure {
+  if (fundId === FUND) return { fundId, nodes: STRUCTURE, period: PERIOD, demo: true };
+  const f = fundById(fundId)!;
+  const nodes: Node[] = [
+    { id: fundId, name: f.name, kind: "fund", people: [{ role: "Investment manager", who: f.manager }], items: [], exceptions: [] },
+    ...investmentNames(fundId).map((name): Node => ({
+      id: `${fundId}:${name}`,
+      name,
+      kind: "company",
+      parent: fundId,
+      cost: costOf(fundId, name),
+      registered: false,
+      people: [],
+      items: [],
+      exceptions: [],
+    })),
+  ];
+  return { fundId, nodes, demo: false };
+}
+
+export function progressOf(nodes: Node[]) {
+  const cos = nodes.filter((n) => n.kind === "company");
+  const items = nodes.flatMap((n) => n.items);
+  return {
+    accountsApproved: cos.filter((c) => accountsState(c) === "Approved").length,
+    companies: cos.length,
+    received: items.filter((i) => i.status === "Approved" || i.status === "Received").length,
+    items: items.length,
+    open: nodes.flatMap((n) => n.exceptions).filter((e) => e.status === "Open").length,
+    valued: cos.filter((c) => c.valuation?.status === "Approved").length,
+  };
 }
