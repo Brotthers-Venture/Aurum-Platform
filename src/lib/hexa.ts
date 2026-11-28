@@ -60,6 +60,7 @@ export const HEXAS: Hexa[] = [
       { label: "General ledger", href: "/admin/fund/accounting", group: "Accounting" },
       { label: "Transfers", href: "/admin/fund/transfers", group: "Accounting" },
       { label: "Closes & equalization", href: "/admin/fund/closes", group: "Accounting" },
+      { label: "NAV administration", href: "/admin/fund/nav", group: "Reporting" },
       { label: "Quarter close", href: "/admin/fund/quarter-close", group: "Reporting" },
       { label: "Reports", href: "/admin/fund/reports", group: "Reporting" },
       { label: "Documents", href: "/admin/fund/documents", group: "Records" },
