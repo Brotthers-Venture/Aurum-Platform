@@ -64,11 +64,11 @@ export function DigitalReport({ report, data, back, docsHref }: { report: Report
           <div className="mt-3 text-[18px] text-white/90" style={{ fontFamily: look.heading }}>
             {data.name}
           </div>
-          <dl className="mt-10 grid grid-cols-2 gap-6 border-t border-white/20 pt-5 sm:grid-cols-4">
+          <dl className="mt-10 grid grid-cols-2 gap-x-4 gap-y-6 border-t border-white/20 pt-5 sm:grid-cols-4">
             {kpis.map((m) => (
               <div key={m.key}>
                 <dt className="text-[12px] text-white/65">{metricLabel(m.key, m.label, look.locale)}</dt>
-                <dd className="mt-1 text-[26px] tabular-nums tracking-[-0.01em]">{fmt(m, { short: true, f })}</dd>
+                <dd className="mt-1 text-[21px] tabular-nums sm:text-[26px] tracking-[-0.01em]">{fmt(m, { short: true, f })}</dd>
               </div>
             ))}
           </dl>

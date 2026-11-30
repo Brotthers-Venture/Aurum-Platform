@@ -207,7 +207,7 @@ function StatusTag({ mt, look, report }: { mt: Metric; look: Look; report: strin
 function Kpis({ keys, c }: { keys: string[]; c: Ctx }) {
   const { data, look } = c;
   return (
-    <div style={{ display: "grid", gridTemplateColumns: `repeat(${Math.max(1, keys.length)}, 1fr)`, borderTop: `1px solid ${look.ink}`, fontFamily: look.sans }}>
+    <div style={{ display: "grid", gridTemplateColumns: `repeat(auto-fit, minmax(min(100%, 84px), 1fr))`, borderTop: `1px solid ${look.ink}`, fontFamily: look.sans }}>
       {keys.map((k, i) => {
         const mt = data.metrics[k];
         return (

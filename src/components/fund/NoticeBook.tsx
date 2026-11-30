@@ -61,7 +61,7 @@ export function NoticeBook({ callId }: { callId: string }) {
               {held.length ? `${held.length} of ${notices.length} held until the gaps below are filled` : `All ${notices.length} ready to issue`}
             </span>
           </div>
-          <div className="overflow-x-auto">
+          <div className="relative overflow-x-auto">
             <table className="w-full text-[12.5px]">
               <thead>
                 <tr className="border-b border-black/10 text-left text-[11.5px] text-[#6B6458]">

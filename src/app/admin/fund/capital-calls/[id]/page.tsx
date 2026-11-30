@@ -68,7 +68,7 @@ export default async function CapitalCallDetail({ params }: { params: Promise<{ 
                   <td className="num r">{money(a.amount, f.currency, { decimals: 2 })}</td>
                   <td className="num r">{paid ? money(a.paid, f.currency, { decimals: 2 }) : "—"}</td>
                   <td className="num text-stone-600">{a.paidDate ? date(a.paidDate) : "—"}</td>
-                  <td className="whitespace-nowrap text-[12px] text-stone-500">{paid ? `Statement ••${bank?.mask}` : "—"}</td>
+                  <td className="whitespace-nowrap text-[12px] text-stone-500">{paid ? (bank ? `Statement ••${bank.mask}` : "Received") : "—"}</td>
                   <td>
                     <Status value={call.status === "Draft" ? "Draft" : paid ? "Funded" : overdueFlag ? "Overdue" : "Outstanding"} />
                   </td>

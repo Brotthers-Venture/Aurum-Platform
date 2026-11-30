@@ -1599,3 +1599,29 @@ html[data-theme="light"] .eco-stage[data-hub]::before {
     break-after: auto;
   }
 }
+
+/* ───────── Letter-size sheets on narrow screens: scale the page to the screen instead of scrolling sideways ───────── */
+@media screen and (max-width: 860px) {
+  .report-sheet {
+    zoom: 0.8;
+  }
+  .pmo-report .report-sheet {
+    zoom: 0.62;
+  }
+}
+@media screen and (max-width: 640px) {
+  .report-sheet {
+    zoom: 0.6;
+  }
+  .pmo-report .report-sheet {
+    zoom: 0.46;
+  }
+}
+@media screen and (max-width: 480px) {
+  .report-sheet {
+    zoom: 0.44;
+  }
+  .pmo-report .report-sheet {
+    zoom: 0.34;
+  }
+}
