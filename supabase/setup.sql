@@ -1,0 +1,1408 @@
+-- Aurum Platform — database setup. Paste the whole file into Supabase → SQL Editor → New query → Run.
+-- Built 2026-11-30 from supabase/migrations, in order. Run it once, on an empty project.
+
+-- ════════ 20261124000000_fund_accounting_core.sql ════════
+-- Aurum Platform — fund administration core schema (Supabase / Postgres)
+-- Mirrors src/lib/accounting/* so the UI can switch from sample data to live tables.
+-- Money is stored as bigint cents; every journal entry must balance.
+
+create extension if not exists "pgcrypto";
+
+-- ───────────────────────── Identity & access ─────────────────────────
+create type app_role as enum ('staff_admin', 'staff_accounting', 'staff_operations', 'investor_signatory', 'investor_viewer');
+
+create table profiles (
+  user_id      uuid primary key references auth.users on delete cascade,
+  full_name    text not null,
+  role         app_role not null,
+  created_at   timestamptz not null default now()
+);
+
+create or replace function is_staff() returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from profiles where user_id = auth.uid() and role::text like 'staff_%');
+$$;
+
+-- ───────────────────────── Master data ─────────────────────────
+create table funds (
+  id              text primary key,
+  name            text not null,
+  legal_form      text not null,
+  domicile        text not null,
+  base_currency   char(3) not null check (base_currency in ('USD','BRL','EUR')),
+  vintage         int,
+  strategy        text,
+  status          text not null default 'Fundraising',
+  target_size     bigint,
+  gp_name         text not null,
+  manager_name    text,
+  hurdle_rate     numeric(6,4) not null default 0.08,
+  carry_rate      numeric(6,4) not null default 0.20,
+  catch_up        numeric(6,4) not null default 1.00,
+  equalization_rate numeric(6,4) not null default 0.08,
+  co_administrator text,
+  created_at      timestamptz not null default now()
+);
+
+create table investors (
+  id              text primary key,
+  legal_name      text not null,
+  investor_type   text not null,
+  jurisdiction    text not null,
+  tax_form        text not null check (tax_form in ('W-9','W-8BEN','W-8BEN-E','W-8IMY')),
+  kyc_status      text not null default 'Pending',
+  relationship_manager text,
+  created_at      timestamptz not null default now()
+);
+
+-- Which portal users may see which investing entities.
+create table investor_users (
+  investor_id text references investors on delete cascade,
+  user_id     uuid references auth.users on delete cascade,
+  can_sign    boolean not null default false,
+  notices     text[] not null default '{calls,distributions,reports,tax}',
+  primary key (investor_id, user_id)
+);
+
+create or replace function my_investor_ids() returns setof text
+language sql stable security definer set search_path = public as $$
+  select investor_id from investor_users where user_id = auth.uid();
+$$;
+
+create table fund_closes (
+  id          uuid primary key default gen_random_uuid(),
+  fund_id     text not null references funds,
+  close_date  date not null,
+  sequence    int not null,
+  status      text not null default 'Scheduled' check (status in ('Scheduled','Posted')),
+  unique (fund_id, sequence)
+);
+
+create table commitments (
+  id            uuid primary key default gen_random_uuid(),
+  fund_id       text not null references funds,
+  investor_id   text not null references investors,
+  close_id      uuid not null references fund_closes,
+  amount_cents  bigint not null check (amount_cents > 0),
+  unique (fund_id, investor_id)
+);
+
+-- ───────────────────────── General ledger ─────────────────────────
+create table accounts (
+  code        text primary key,
+  name        text not null,
+  type        text not null check (type in ('asset','liability','equity','income','expense')),
+  partner_level boolean not null default false
+);
+
+insert into accounts (code, name, type, partner_level) values
+  ('1000','Cash and cash equivalents','asset',false),
+  ('1100','Investments, at cost','asset',false),
+  ('1150','Unrealized appreciation on investments','asset',false),
+  ('1200','Capital contributions receivable','asset',true),
+  ('2300','Equalization interest payable','liability',false),
+  ('3000','Partners'' capital — contributions','equity',true),
+  ('3100','Partners'' capital — distributions','equity',true),
+  ('4000','Investment income','income',false),
+  ('4100','Net realized gain on investments','income',false),
+  ('4200','Net change in unrealized appreciation','income',false),
+  ('5000','Management fees','expense',false),
+  ('5100','Fund expenses','expense',false),
+  ('5200','Organizational costs','expense',false);
+
+create table journal_entries (
+  id          uuid primary key default gen_random_uuid(),
+  fund_id     text not null references funds,
+  entry_no    text not null,
+  entry_date  date not null,
+  memo        text not null,
+  source      text not null,
+  source_ref  text,
+  posted_by   uuid references auth.users,
+  posted_at   timestamptz not null default now(),
+  reverses    uuid references journal_entries,
+  unique (fund_id, entry_no)
+);
+
+create table journal_lines (
+  id            bigint generated always as identity primary key,
+  entry_id      uuid not null references journal_entries on delete restrict,
+  account_code  text not null references accounts,
+  investor_id   text references investors,
+  debit_cents   bigint not null default 0 check (debit_cents >= 0),
+  credit_cents  bigint not null default 0 check (credit_cents >= 0),
+  check ((debit_cents = 0) <> (credit_cents = 0))
+);
+
+create index on journal_lines (entry_id);
+create index on journal_lines (account_code, investor_id);
+
+-- Partner-level accounts must carry an investor; others must not.
+create or replace function check_partner_tag() returns trigger language plpgsql as $$
+declare is_partner boolean;
+begin
+  select partner_level into is_partner from accounts where code = new.account_code;
+  if is_partner and new.investor_id is null then
+    raise exception 'Account % requires an investor tag', new.account_code;
+  end if;
+  if not is_partner and new.investor_id is not null then
+    raise exception 'Account % must not carry an investor tag', new.account_code;
+  end if;
+  return new;
+end $$;
+create trigger journal_lines_partner_tag before insert on journal_lines for each row execute function check_partner_tag();
+
+-- Every entry must balance; checked at commit so lines can be inserted one by one.
+create or replace function check_entry_balanced() returns trigger language plpgsql as $$
+declare dr bigint; cr bigint;
+begin
+  select coalesce(sum(debit_cents),0), coalesce(sum(credit_cents),0) into dr, cr
+  from journal_lines where entry_id = new.entry_id;
+  if dr <> cr then
+    raise exception 'Journal entry % is unbalanced: debits % vs credits %', new.entry_id, dr, cr;
+  end if;
+  return null;
+end $$;
+create constraint trigger journal_lines_balanced after insert on journal_lines
+  deferrable initially deferred for each row execute function check_entry_balanced();
+
+-- Posted books are immutable: corrections are made with reversing entries.
+create or replace function forbid_change() returns trigger language plpgsql as $$
+begin raise exception 'Posted journal data cannot be modified; post a reversing entry instead'; end $$;
+create trigger journal_lines_immutable before update or delete on journal_lines for each row execute function forbid_change();
+create trigger journal_entries_immutable before update or delete on journal_entries for each row execute function forbid_change();
+
+-- ───────────────────────── Capital activity ─────────────────────────
+create table capital_calls (
+  id            uuid primary key default gen_random_uuid(),
+  fund_id       text not null references funds,
+  call_number   int not null,
+  notice_date   date not null,
+  due_date      date not null check (due_date > notice_date),
+  basis         text not null default 'commitment' check (basis in ('commitment','unfunded')),
+  status        text not null default 'Draft' check (status in ('Draft','In review','Approved','Issued','Partially funded','Funded','Cancelled')),
+  prepared_by   uuid references auth.users,
+  reviewed_by   uuid references auth.users,
+  approved_by   uuid references auth.users,
+  check (reviewed_by is null or reviewed_by <> prepared_by), -- four-eyes
+  unique (fund_id, call_number)
+);
+
+create table capital_call_items (
+  id            bigint generated always as identity primary key,
+  call_id       uuid not null references capital_calls on delete cascade,
+  kind          text not null check (kind in ('investment','management_fee','fund_expense','organizational')),
+  description   text not null,
+  amount_cents  bigint not null check (amount_cents > 0)
+);
+
+create table capital_call_allocations (
+  call_id       uuid not null references capital_calls on delete cascade,
+  investor_id   text not null references investors,
+  amount_cents  bigint not null,
+  paid_cents    bigint not null default 0,
+  paid_date     date,
+  bank_txn_id   uuid,
+  primary key (call_id, investor_id)
+);
+
+create table distributions (
+  id                uuid primary key default gen_random_uuid(),
+  fund_id           text not null references funds,
+  payment_date      date not null,
+  source            text not null,
+  return_of_capital_cents bigint not null default 0,
+  realized_gain_cents     bigint not null default 0,
+  income_cents            bigint not null default 0,
+  status            text not null default 'Draft' check (status in ('Draft','In review','Approved','Scheduled','Paid')),
+  waterfall         jsonb,            -- tier-by-tier result at approval
+  prepared_by       uuid references auth.users,
+  approved_by       uuid references auth.users
+);
+
+create table distribution_allocations (
+  distribution_id uuid not null references distributions on delete cascade,
+  investor_id     text not null references investors,
+  gross_cents     bigint not null,
+  withholding_cents bigint not null default 0,
+  primary key (distribution_id, investor_id)
+);
+
+create table valuations (
+  id          uuid primary key default gen_random_uuid(),
+  fund_id     text not null references funds,
+  as_of       date not null,
+  change_cents bigint not null,
+  memo        text not null
+);
+
+create table transfers (
+  id            uuid primary key default gen_random_uuid(),
+  fund_id       text not null references funds,
+  from_investor text not null references investors,
+  to_investor   text not null references investors,
+  fraction      numeric(9,8) not null check (fraction > 0 and fraction <= 1),
+  requested_on  date not null,
+  effective_on  date not null,
+  status        text not null default 'Requested' check (status in ('Requested','GP consent','Documentation','Completed','Withdrawn')),
+  consideration text
+);
+
+create table equalizations (
+  id            uuid primary key default gen_random_uuid(),
+  close_id      uuid not null references fund_closes,
+  investor_id   text not null references investors,
+  principal_cents bigint not null,  -- positive = paid in by incoming partner; negative = refunded to existing partner
+  interest_cents  bigint not null default 0
+);
+
+-- ───────────────────────── Banking (Plaid / statements) ─────────────────────────
+create table bank_accounts (
+  id              uuid primary key default gen_random_uuid(),
+  fund_id         text references funds,
+  investor_id     text references investors,
+  institution     text not null,
+  account_name    text not null,
+  mask            text not null,
+  currency        char(3) not null,
+  purpose         text not null,
+  connection      text not null default 'Manual statements' check (connection in ('Plaid','Bank API','Statement import','Manual statements')),
+  plaid_item_id   text,           -- access token lives in Vault, never in this table
+  verified_at     timestamptz,
+  check ((fund_id is null) <> (investor_id is null))
+);
+
+create table bank_transactions (
+  id              uuid primary key default gen_random_uuid(),
+  bank_account_id uuid not null references bank_accounts,
+  external_id     text not null,            -- Plaid transaction_id or statement line ref
+  posted_date     date not null,
+  amount_cents    bigint not null,          -- positive = inflow
+  description     text,
+  counterparty    text,
+  matched_entry   uuid references journal_entries,
+  unique (bank_account_id, external_id)
+);
+
+-- ───────────────────────── Investor self-service ─────────────────────────
+create table profile_change_requests (
+  id            uuid primary key default gen_random_uuid(),
+  investor_id   text not null references investors,
+  field         text not null,
+  old_value     jsonb,
+  new_value     jsonb not null,
+  control       text not null,           -- e.g. 'callback + 5-day hold' for bank changes
+  submitted_by  uuid not null references auth.users,
+  submitted_at  timestamptz not null default now(),
+  status        text not null default 'Pending review' check (status in ('Pending review','Approved','Rejected')),
+  reviewed_by   uuid references auth.users,
+  check (reviewed_by is null or reviewed_by <> submitted_by)
+);
+
+-- ───────────────────────── Row-level security ─────────────────────────
+alter table funds enable row level security;
+alter table investors enable row level security;
+alter table commitments enable row level security;
+alter table journal_entries enable row level security;
+alter table journal_lines enable row level security;
+alter table capital_calls enable row level security;
+alter table capital_call_allocations enable row level security;
+alter table distributions enable row level security;
+alter table distribution_allocations enable row level security;
+alter table bank_accounts enable row level security;
+alter table bank_transactions enable row level security;
+alter table profile_change_requests enable row level security;
+
+-- Staff: full access to everything.
+create policy staff_all_funds on funds for all using (is_staff()) with check (is_staff());
+create policy staff_all_investors on investors for all using (is_staff()) with check (is_staff());
+create policy staff_all_commitments on commitments for all using (is_staff()) with check (is_staff());
+create policy staff_all_je on journal_entries for all using (is_staff()) with check (is_staff());
+create policy staff_all_jl on journal_lines for all using (is_staff()) with check (is_staff());
+create policy staff_all_calls on capital_calls for all using (is_staff()) with check (is_staff());
+create policy staff_all_call_alloc on capital_call_allocations for all using (is_staff()) with check (is_staff());
+create policy staff_all_dist on distributions for all using (is_staff()) with check (is_staff());
+create policy staff_all_dist_alloc on distribution_allocations for all using (is_staff()) with check (is_staff());
+create policy staff_all_bank on bank_accounts for all using (is_staff()) with check (is_staff());
+create policy staff_all_bank_txn on bank_transactions for all using (is_staff()) with check (is_staff());
+create policy staff_all_pcr on profile_change_requests for all using (is_staff()) with check (is_staff());
+
+-- Investors: read only their own records; funds they are invested in.
+create policy lp_read_investor on investors for select using (id in (select my_investor_ids()));
+create policy lp_read_commitments on commitments for select using (investor_id in (select my_investor_ids()));
+create policy lp_read_funds on funds for select using (id in (select fund_id from commitments where investor_id in (select my_investor_ids())));
+create policy lp_read_call_alloc on capital_call_allocations for select using (investor_id in (select my_investor_ids()));
+create policy lp_read_calls on capital_calls for select using (
+  status not in ('Draft','In review') and id in (select call_id from capital_call_allocations where investor_id in (select my_investor_ids()))
+);
+create policy lp_read_dist_alloc on distribution_allocations for select using (investor_id in (select my_investor_ids()));
+create policy lp_read_bank on bank_accounts for select using (investor_id in (select my_investor_ids()));
+create policy lp_read_own_pcr on profile_change_requests for select using (investor_id in (select my_investor_ids()));
+create policy lp_create_pcr on profile_change_requests for insert with check (
+  investor_id in (select my_investor_ids()) and submitted_by = auth.uid() and status = 'Pending review'
+);
+
+-- Partner capital balances from the ledger (allocated income is computed by the accounting engine).
+-- security_invoker keeps RLS in force for portal users.
+create view partner_capital with (security_invoker = true) as
+select je.fund_id,
+       jl.investor_id,
+       sum(case when jl.account_code = '3000' then jl.credit_cents - jl.debit_cents else 0 end) as called_cents,
+       sum(case when jl.account_code = '1200' then jl.debit_cents - jl.credit_cents else 0 end) as receivable_cents,
+       sum(case when jl.account_code = '3100' then jl.debit_cents - jl.credit_cents else 0 end) as distributed_cents
+from journal_lines jl
+join journal_entries je on je.id = jl.entry_id
+where jl.investor_id is not null
+group by je.fund_id, jl.investor_id;
+
+-- ════════ 20261124010000_access_audit_lpa.sql ════════
+-- Aurum Platform — access control, audit log and LPA review with human approval.
+-- Role/permission seeds are generated from src/lib/access.ts.
+
+-- ───────────────────────── Roles, permissions, scopes ─────────────────────────
+create table permissions (
+  key    text primary key,
+  area   text not null,
+  label  text not null
+);
+
+create table roles (
+  id          text primary key,
+  name        text not null,
+  audience    text not null check (audience in ('Aurum staff','Client (GP)','Investor','External')),
+  description text not null
+);
+
+create table role_permissions (
+  role_id        text references roles on delete cascade,
+  permission_key text references permissions on delete cascade,
+  primary key (role_id, permission_key)
+);
+
+-- A user can hold several role grants, each limited to a scope and optionally expiring.
+create table user_roles (
+  id          uuid primary key default gen_random_uuid(),
+  user_id     uuid not null references auth.users on delete cascade,
+  role_id     text not null references roles,
+  scope_type  text not null check (scope_type in ('platform','fund','investor')),
+  scope_id    text,                      -- fund id or investor id; null for platform scope
+  granted_by  uuid references auth.users,
+  granted_at  timestamptz not null default now(),
+  expires_at  timestamptz,
+  check ((scope_type = 'platform') = (scope_id is null)),
+  check (granted_by is null or granted_by <> user_id)   -- nobody grants their own access
+);
+
+create or replace function has_permission(p_key text, p_fund text default null) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (
+    select 1
+    from user_roles ur
+    join role_permissions rp on rp.role_id = ur.role_id and rp.permission_key = p_key
+    where ur.user_id = auth.uid()
+      and (ur.expires_at is null or ur.expires_at > now())
+      and (ur.scope_type = 'platform' or (ur.scope_type = 'fund' and ur.scope_id = p_fund))
+  );
+$$;
+
+-- ───────────────────────── Audit log (append-only) ─────────────────────────
+create table audit_log (
+  id          bigint generated always as identity primary key,
+  at          timestamptz not null default now(),
+  user_id     uuid references auth.users,
+  action      text not null,
+  object_type text not null,
+  object_id   text,
+  detail      jsonb,
+  ip          inet
+);
+
+create or replace function forbid_audit_change() returns trigger language plpgsql as $$
+begin raise exception 'The audit log is append-only'; end $$;
+create trigger audit_log_immutable before update or delete on audit_log
+  for each row execute function forbid_audit_change();
+
+-- ───────────────────────── LPA review ─────────────────────────
+create table lpa_documents (
+  id          uuid primary key default gen_random_uuid(),
+  fund_id     text not null references funds,
+  kind        text not null check (kind in ('LPA','Amendment','Side letter')),
+  name        text not null,
+  document_date date not null,
+  investor_id text references investors,            -- side letters only
+  storage_path text not null,                        -- Supabase Storage object
+  sha256      text not null,                         -- proves which file was reviewed
+  uploaded_by uuid not null references auth.users,
+  uploaded_at timestamptz not null default now(),
+  check ((kind = 'Side letter') = (investor_id is not null))
+);
+
+create table lpa_reviews (
+  id                 uuid primary key default gen_random_uuid(),
+  fund_id            text not null references funds,
+  version            int not null,
+  effective_date     date not null,
+  model              text not null,
+  status             text not null default 'Aurum review' check (status in ('Aurum review','GP confirmation','Applied','Returned','Superseded')),
+  prepared_by        uuid not null references auth.users,
+  prepared_at        timestamptz not null default now(),
+  aurum_approved_by  uuid references auth.users,
+  aurum_approved_at  timestamptz,
+  gp_approved_by     uuid references auth.users,
+  gp_approved_at     timestamptz,
+  unique (fund_id, version),
+  -- four-eyes: three different people prepare, approve for Aurum and confirm for the GP
+  check (aurum_approved_by is null or aurum_approved_by <> prepared_by),
+  check (gp_approved_by is null or (gp_approved_by <> prepared_by and gp_approved_by <> aurum_approved_by)),
+  check (status <> 'Applied' or (aurum_approved_by is not null and gp_approved_by is not null))
+);
+
+create table lpa_review_documents (
+  review_id   uuid references lpa_reviews on delete cascade,
+  document_id uuid references lpa_documents,
+  primary key (review_id, document_id)
+);
+
+create table lpa_terms (
+  id            uuid primary key default gen_random_uuid(),
+  review_id     uuid not null references lpa_reviews on delete cascade,
+  term_key      text not null,
+  status        text not null check (status in ('extracted','not_found','ambiguous')),
+  value         text,
+  document_id   uuid references lpa_documents,
+  clause        text,
+  page          int,
+  quote         text,
+  readings      jsonb,
+  verification  text not null check (verification in ('verified','needs_decision','not_applicable')),
+  decision      text check (decision in ('approved','corrected','rejected','reading_selected','confirmed_absent')),
+  decided_value text,
+  decision_source text,                -- required when an approver corrects or enters a value
+  decision_note text,                  -- required when choosing between readings
+  decided_by    uuid references auth.users,
+  decided_at    timestamptz,
+  unique (review_id, term_key),
+  -- nothing implied: an extracted value must carry its quote and location
+  check (status <> 'extracted' or (value is not null and quote is not null and clause is not null and page is not null)),
+  check (status <> 'not_found' or value is null),
+  check (status <> 'ambiguous' or jsonb_array_length(readings) >= 2),
+  check (decision is distinct from 'corrected' or (decided_value is not null and decision_source is not null)),
+  check (decision is distinct from 'reading_selected' or decision_note is not null)
+);
+
+-- The preparer cannot decide terms on their own review.
+create or replace function check_term_decider() returns trigger language plpgsql as $$
+declare preparer uuid;
+begin
+  if new.decided_by is null then return new; end if;
+  select prepared_by into preparer from lpa_reviews where id = new.review_id;
+  if new.decided_by = preparer then
+    raise exception 'Four-eyes: the preparer of review % cannot decide its terms', new.review_id;
+  end if;
+  return new;
+end $$;
+create trigger lpa_terms_decider before insert or update on lpa_terms for each row execute function check_term_decider();
+
+-- A review can only move to GP confirmation once every term is decided and none rejected.
+create or replace function check_review_complete() returns trigger language plpgsql as $$
+begin
+  if new.status in ('GP confirmation','Applied') and exists (
+    select 1 from lpa_terms where review_id = new.id and (decision is null or decision = 'rejected')
+  ) then
+    raise exception 'Review % has undecided or rejected terms', new.id;
+  end if;
+  return new;
+end $$;
+create trigger lpa_reviews_complete before update on lpa_reviews for each row execute function check_review_complete();
+
+-- Applied economics, versioned by effective date; earlier periods keep earlier versions.
+create table fund_economics_versions (
+  id             uuid primary key default gen_random_uuid(),
+  fund_id        text not null references funds,
+  review_id      uuid not null references lpa_reviews,
+  effective_date date not null,
+  terms          jsonb not null,
+  applied_at     timestamptz not null default now(),
+  unique (fund_id, effective_date)
+);
+create or replace function forbid_economics_change() returns trigger language plpgsql as $$
+begin raise exception 'Applied economics are immutable; approve a new version instead'; end $$;
+create trigger fund_economics_immutable before update or delete on fund_economics_versions
+  for each row execute function forbid_economics_change();
+
+-- ───────────────────────── RLS ─────────────────────────
+alter table user_roles enable row level security;
+alter table audit_log enable row level security;
+alter table lpa_documents enable row level security;
+alter table lpa_reviews enable row level security;
+alter table lpa_terms enable row level security;
+alter table fund_economics_versions enable row level security;
+
+create policy manage_user_roles on user_roles for all using (has_permission('platform.users.manage')) with check (has_permission('platform.users.manage'));
+create policy own_user_roles on user_roles for select using (user_id = auth.uid());
+create policy read_audit on audit_log for select using (has_permission('platform.audit.view'));
+create policy insert_audit on audit_log for insert with check (user_id = auth.uid());
+
+create policy lpa_docs_read on lpa_documents for select using (has_permission('fund.view', fund_id));
+create policy lpa_docs_write on lpa_documents for insert with check (has_permission('economics.prepare', fund_id) and uploaded_by = auth.uid());
+create policy lpa_reviews_read on lpa_reviews for select using (has_permission('fund.view', fund_id));
+create policy lpa_reviews_prepare on lpa_reviews for insert with check (has_permission('economics.prepare', fund_id) and prepared_by = auth.uid());
+create policy lpa_reviews_approve on lpa_reviews for update using (has_permission('economics.approve', fund_id));
+create policy lpa_terms_read on lpa_terms for select using (exists (select 1 from lpa_reviews r where r.id = review_id and has_permission('fund.view', r.fund_id)));
+create policy lpa_terms_decide on lpa_terms for update using (exists (select 1 from lpa_reviews r where r.id = review_id and has_permission('economics.approve', r.fund_id)));
+create policy economics_read on fund_economics_versions for select using (has_permission('fund.view', fund_id));
+
+-- ───────────────────────── Seeds (generated) ─────────────────────────
+insert into permissions (key, area, label) values
+  ('platform.users.manage', 'Platform', 'Manage users and roles'),
+  ('platform.audit.view', 'Platform', 'View audit log'),
+  ('fund.view', 'Fund setup & economics', 'View funds'),
+  ('fund.setup.edit', 'Fund setup & economics', 'Edit fund setup'),
+  ('economics.prepare', 'Fund setup & economics', 'Run LPA review, prepare economics'),
+  ('economics.approve', 'Fund setup & economics', 'Approve fund economics'),
+  ('ledger.view', 'Accounting', 'View general ledger'),
+  ('ledger.post', 'Accounting', 'Post journal entries'),
+  ('ledger.close_period', 'Accounting', 'Close accounting periods'),
+  ('calls.prepare', 'Capital activity', 'Prepare capital calls'),
+  ('calls.review', 'Capital activity', 'Review capital calls'),
+  ('calls.approve_gp', 'Capital activity', 'Approve calls as GP'),
+  ('distributions.prepare', 'Capital activity', 'Prepare distributions'),
+  ('distributions.approve_gp', 'Capital activity', 'Approve distributions as GP'),
+  ('onboarding.manage', 'Investors & compliance', 'Manage onboarding'),
+  ('kyc.decide', 'Investors & compliance', 'Decide KYC / AML matches'),
+  ('investors.view_all', 'Investors & compliance', 'View all investor records'),
+  ('investors.change_review', 'Investors & compliance', 'Approve investor profile changes'),
+  ('banking.view', 'Banking', 'View bank accounts and transactions'),
+  ('banking.connect', 'Banking', 'Connect bank accounts (Plaid)'),
+  ('portal.view_own', 'Investor portal', 'View own investments and documents'),
+  ('portal.sign', 'Investor portal', 'Sign subscription documents'),
+  ('portal.change_bank', 'Investor portal', 'Request bank account changes');
+
+insert into roles (id, name, audience, description) values
+  ('platform_admin', 'Platform administrator', 'Aurum staff', 'Manages users, roles and settings. Cannot approve money movement or economics — administration is kept separate from operations.'),
+  ('fund_services_head', 'Head of Fund Services', 'Aurum staff', 'Senior approver. Reviews capital activity and approves fund economics prepared by others.'),
+  ('fund_accountant', 'Fund accountant', 'Aurum staff', 'Runs the books: prepares calls, distributions and entries, runs LPA reviews. Cannot approve own work.'),
+  ('compliance_officer', 'Compliance officer', 'Aurum staff', 'Owns KYC/AML decisions, onboarding approval and investor profile changes, including bank account changes.'),
+  ('relationship_manager', 'Relationship manager', 'Aurum staff', 'Client-facing. Invites investors and follows onboarding; no access to post or approve accounting.'),
+  ('auditor', 'External auditor', 'External', 'Read-only access to the ledger, documents and audit log for the audit period. Expires automatically.'),
+  ('gp_principal', 'GP principal', 'Client (GP)', 'Fund manager signatory. Final approval of capital calls, distributions and the fund economics Aurum prepares.'),
+  ('gp_staff', 'GP team member', 'Client (GP)', 'Fund manager''s team (CFO, IR). Views funds, investors and reports; no approvals.'),
+  ('investor_signatory', 'Investor — authorized signatory', 'Investor', 'Signs subscriptions and requests changes to banking and contacts.'),
+  ('investor_viewer', 'Investor — viewer', 'Investor', 'Accountants, advisors and family members with read-only access to statements and documents.');
+
+insert into role_permissions (role_id, permission_key) values
+  ('platform_admin', 'platform.users.manage'),
+  ('platform_admin', 'platform.audit.view'),
+  ('platform_admin', 'fund.view'),
+  ('platform_admin', 'ledger.view'),
+  ('platform_admin', 'investors.view_all'),
+  ('platform_admin', 'banking.view'),
+  ('fund_services_head', 'platform.audit.view'),
+  ('fund_services_head', 'fund.view'),
+  ('fund_services_head', 'fund.setup.edit'),
+  ('fund_services_head', 'economics.prepare'),
+  ('fund_services_head', 'economics.approve'),
+  ('fund_services_head', 'ledger.view'),
+  ('fund_services_head', 'ledger.post'),
+  ('fund_services_head', 'ledger.close_period'),
+  ('fund_services_head', 'calls.prepare'),
+  ('fund_services_head', 'calls.review'),
+  ('fund_services_head', 'distributions.prepare'),
+  ('fund_services_head', 'onboarding.manage'),
+  ('fund_services_head', 'kyc.decide'),
+  ('fund_services_head', 'investors.view_all'),
+  ('fund_services_head', 'investors.change_review'),
+  ('fund_services_head', 'banking.view'),
+  ('fund_services_head', 'banking.connect'),
+  ('fund_accountant', 'fund.view'),
+  ('fund_accountant', 'economics.prepare'),
+  ('fund_accountant', 'ledger.view'),
+  ('fund_accountant', 'ledger.post'),
+  ('fund_accountant', 'calls.prepare'),
+  ('fund_accountant', 'calls.review'),
+  ('fund_accountant', 'distributions.prepare'),
+  ('fund_accountant', 'investors.view_all'),
+  ('fund_accountant', 'banking.view'),
+  ('compliance_officer', 'fund.view'),
+  ('compliance_officer', 'onboarding.manage'),
+  ('compliance_officer', 'kyc.decide'),
+  ('compliance_officer', 'investors.view_all'),
+  ('compliance_officer', 'investors.change_review'),
+  ('compliance_officer', 'platform.audit.view'),
+  ('relationship_manager', 'fund.view'),
+  ('relationship_manager', 'onboarding.manage'),
+  ('auditor', 'fund.view'),
+  ('auditor', 'ledger.view'),
+  ('auditor', 'platform.audit.view'),
+  ('auditor', 'banking.view'),
+  ('gp_principal', 'fund.view'),
+  ('gp_principal', 'economics.approve'),
+  ('gp_principal', 'ledger.view'),
+  ('gp_principal', 'calls.approve_gp'),
+  ('gp_principal', 'distributions.approve_gp'),
+  ('gp_principal', 'investors.view_all'),
+  ('gp_principal', 'banking.view'),
+  ('gp_staff', 'fund.view'),
+  ('gp_staff', 'ledger.view'),
+  ('gp_staff', 'investors.view_all'),
+  ('investor_signatory', 'portal.view_own'),
+  ('investor_signatory', 'portal.sign'),
+  ('investor_signatory', 'portal.change_bank'),
+  ('investor_viewer', 'portal.view_own');
+
+-- ════════ 20261124020000_corporate_documents.sql ════════
+-- Corporate records for each vehicle: legal identity (LEI) and versioned formation documents.
+-- Files live in the private Storage bucket "fund-documents" at {gp_id}/{fund_id}/{doc_type}/v{n}-{file};
+-- this table is the register. Files are never overwritten: a new version supersedes; labels can be edited; removal archives.
+
+-- ── Legal identity on the fund ─────────────────────────────────────────────
+alter table funds
+  add column gp_id            text,
+  add column lei              text unique check (lei ~ '^[A-Z0-9]{18}[0-9]{2}$'),
+  add column lei_verified_at  timestamptz,
+  add column gleif_snapshot   jsonb,            -- the GLEIF record as captured (legal name, addresses, status…)
+  add column registry_number  text,
+  add column formation_date   date;
+
+-- ── Document register ─────────────────────────────────────────────────────
+create table fund_documents (
+  id              uuid primary key default gen_random_uuid(),
+  fund_id         text not null references funds(id),
+  doc_type        text not null check (doc_type in (
+                    'certificate_formation','lpa','ein_letter','good_standing','ppm','subscription_form',
+                    'gp_agreement','ima','admin_agreement','side_letter','amendment','lei_record','other')),
+  title           text not null,
+  storage_path    text not null unique,
+  sha256          char(64) not null check (sha256 ~ '^[0-9a-f]{64}$'),
+  size_bytes      bigint not null check (size_bytes > 0),
+  mime_type       text not null,
+  effective_date  date,
+  version         int not null default 1 check (version >= 1),
+  supersedes      uuid references fund_documents(id),
+  visibility      text not null default 'internal' check (visibility in ('internal','gp','investors')),
+  uploaded_by     uuid not null references auth.users(id),
+  uploaded_at     timestamptz not null default now(),
+  archived_at     timestamptz,                      -- "removed" from the data room; the file and row are kept
+  unique (fund_id, storage_path)
+);
+create index fund_documents_fund on fund_documents (fund_id, doc_type);
+
+-- A new version must point at the version it replaces, for the same fund and type.
+create or replace function check_document_version() returns trigger language plpgsql as $$
+declare prev fund_documents;
+begin
+  if new.supersedes is null then
+    if new.version <> 1 then raise exception 'version % must supersede an earlier version', new.version; end if;
+    return new;
+  end if;
+  select * into prev from fund_documents where id = new.supersedes;
+  if prev.fund_id <> new.fund_id or prev.doc_type <> new.doc_type then
+    raise exception 'a document can only supersede one of the same fund and type';
+  end if;
+  if new.version <> prev.version + 1 then raise exception 'version must be %', prev.version + 1; end if;
+  if exists (select 1 from fund_documents where supersedes = new.supersedes) then
+    raise exception 'that version has already been superseded';
+  end if;
+  return new;
+end $$;
+create trigger fund_documents_version before insert on fund_documents for each row execute function check_document_version();
+
+-- The file is immutable; only its labels may change (name, type, access, effective date) or it may be archived.
+create or replace function guard_document_change() returns trigger language plpgsql as $$
+begin
+  if tg_op = 'DELETE' then raise exception 'fund documents cannot be deleted; archive them instead'; end if;
+  if (new.id, new.fund_id, new.storage_path, new.sha256, new.size_bytes, new.mime_type, new.version, new.supersedes, new.uploaded_by, new.uploaded_at)
+     is distinct from
+     (old.id, old.fund_id, old.storage_path, old.sha256, old.size_bytes, old.mime_type, old.version, old.supersedes, old.uploaded_by, old.uploaded_at) then
+    raise exception 'a stored file cannot be changed; upload a new version instead';
+  end if;
+  if old.archived_at is not null and new.archived_at is null then raise exception 'archived documents stay archived'; end if;
+  return new;
+end $$;
+create trigger fund_documents_guard before update or delete on fund_documents for each row execute function guard_document_change();
+
+-- Current version of each document
+create view fund_documents_current with (security_invoker = true) as
+select d.* from fund_documents d
+where d.archived_at is null and not exists (select 1 from fund_documents n where n.supersedes = d.id);
+
+-- ── Row-level security ────────────────────────────────────────────────────
+alter table fund_documents enable row level security;
+
+-- Aurum staff and the fund's GP (fund.view is scoped per fund) see everything not marked internal-only;
+-- internal documents need setup rights. Investors see only investor-visible files of funds they are in.
+create policy fund_docs_read_admin on fund_documents for select
+  using (has_permission('fund.view', fund_id) and (visibility <> 'internal' or has_permission('fund.setup.edit', fund_id)));
+create policy fund_docs_read_investor on fund_documents for select
+  using (visibility = 'investors'
+         and exists (select 1 from commitments c where c.fund_id = fund_documents.fund_id and c.investor_id in (select my_investor_ids())));
+create policy fund_docs_insert on fund_documents for insert
+  with check (has_permission('fund.setup.edit', fund_id) and uploaded_by = auth.uid());
+create policy fund_docs_relabel on fund_documents for update
+  using (has_permission('fund.setup.edit', fund_id)) with check (has_permission('fund.setup.edit', fund_id));
+
+-- ── Storage bucket + object policies (only where Supabase Storage exists) ──
+do $$
+begin
+  if exists (select 1 from information_schema.schemata where schema_name = 'storage') then
+    insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+    values ('fund-documents', 'fund-documents', false, 52428800,
+            array['application/pdf','application/vnd.openxmlformats-officedocument.wordprocessingml.document','image/png','image/jpeg','application/json'])
+    on conflict (id) do nothing;
+
+    -- read an object only if the caller can read its register row (RLS above applies inside the subquery)
+    execute $p$create policy fund_docs_objects_read on storage.objects for select
+      using (bucket_id = 'fund-documents' and exists (select 1 from public.fund_documents d where d.storage_path = storage.objects.name))$p$;
+    -- write under {gp_id}/{fund_id}/… only with setup rights on that fund; objects are never updated or deleted
+    execute $p$create policy fund_docs_objects_insert on storage.objects for insert
+      with check (bucket_id = 'fund-documents' and public.has_permission('fund.setup.edit', split_part(name, '/', 2)))$p$;
+  end if;
+end $$;
+
+-- ════════ 20261124030000_communication.sql ════════
+-- Communication: Aurum's secure messaging with clients.
+--
+--   space    one per solution + the firm-wide "aurum" space; each has an owner
+--   client   a client company (a GP, a family, an issuer…) present in one or more spaces
+--   channel  belongs to a space; client_id null = Aurum internal, else shared with that client
+--   direct   one-to-one / small-group conversations
+--
+-- Security model
+--   * Message bodies are encrypted by the application (AES-256-GCM) before they reach the database.
+--     Each workspace (space × client, or space-internal) has its own data key, stored in Supabase Vault;
+--     comm_keys holds only the Vault reference. Keys rotate by adding a new row; old rows stay for reading.
+--   * Nothing is deleted. Edits keep the previous ciphertext. Every read-relevant action is audited.
+--   * A client sees only its own channels; it never learns other clients or spaces exist.
+--   * Access changes requested by a client are approved by the space owner (or the Aurum admin),
+--     never by the person who asked.
+
+-- ───────────────────────── directory ─────────────────────────
+create table comm_spaces (
+  id         text primary key,
+  name       text not null,
+  owner_id   uuid not null references auth.users(id),
+  firm_wide  boolean not null default false
+);
+
+create table comm_clients (
+  id     text primary key,
+  name   text not null,
+  gp_id  text
+);
+
+create table comm_client_spaces (
+  client_id text references comm_clients(id),
+  space_id  text references comm_spaces(id),
+  primary key (client_id, space_id)
+);
+
+create table comm_people (
+  user_id        uuid primary key references auth.users(id),
+  display_name   text not null,
+  title          text,
+  org            text not null,                              -- 'aurum' or a comm_clients.id
+  is_admin       boolean not null default false,             -- Aurum platform admin: sees every space
+  client_role    text check (client_role in ('admin','member','guest')),
+  guest_expires  date,
+  check ((org = 'aurum') = (client_role is null)),
+  check ((client_role = 'guest') = (guest_expires is not null)),
+  check (not is_admin or org = 'aurum')
+);
+
+create table comm_space_staff (
+  space_id text references comm_spaces(id),
+  user_id  uuid references comm_people(user_id),
+  primary key (space_id, user_id)
+);
+
+-- ───────────────────────── keys ─────────────────────────
+create table comm_keys (
+  id               uuid primary key default gen_random_uuid(),
+  space_id         text not null references comm_spaces(id),
+  client_id        text references comm_clients(id),       -- null = the space's internal workspace / DMs use 'aurum' space
+  vault_secret_id  uuid not null unique,                   -- vault.secrets.id holding the 256-bit data key
+  created_at       timestamptz not null default now(),
+  retired_at       timestamptz
+);
+create unique index comm_keys_active on comm_keys (space_id, coalesce(client_id, '')) where retired_at is null;
+
+-- ───────────────────────── conversations ─────────────────────────
+create table comm_channels (
+  id          uuid primary key default gen_random_uuid(),
+  space_id    text not null references comm_spaces(id),
+  client_id   text references comm_clients(id),
+  name        text not null check (name ~ '^[a-z0-9][a-z0-9-]{0,79}$'),
+  topic       text,
+  is_private  boolean not null default false,
+  announce    boolean not null default false,
+  created_by  uuid not null references auth.users(id),
+  created_at  timestamptz not null default now(),
+  archived_at timestamptz,
+  unique (space_id, client_id, name)
+);
+
+create table comm_channel_members (               -- private-channel members and guests
+  channel_id uuid references comm_channels(id),
+  user_id    uuid references comm_people(user_id),
+  added_by   uuid not null references auth.users(id),
+  added_at   timestamptz not null default now(),
+  primary key (channel_id, user_id)
+);
+
+create table comm_directs (
+  id         uuid primary key default gen_random_uuid(),
+  created_at timestamptz not null default now()
+);
+create table comm_direct_members (
+  direct_id uuid references comm_directs(id),
+  user_id   uuid references comm_people(user_id),
+  primary key (direct_id, user_id)
+);
+
+create table comm_messages (
+  id          uuid primary key default gen_random_uuid(),
+  channel_id  uuid references comm_channels(id),
+  direct_id   uuid references comm_directs(id),
+  parent_id   uuid references comm_messages(id),
+  author_id   uuid not null references auth.users(id),
+  key_id      uuid not null references comm_keys(id),
+  nonce       bytea not null check (length(nonce) = 12),
+  ciphertext  bytea not null,                       -- body ‖ 16-byte GCM tag
+  meet        jsonb,                                -- {code, title, when} for Google Meet cards
+  pinned      boolean not null default false,
+  created_at  timestamptz not null default now(),
+  edited_at   timestamptz,
+  check ((channel_id is null) <> (direct_id is null))
+);
+create index comm_messages_channel on comm_messages (channel_id, created_at);
+create index comm_messages_direct on comm_messages (direct_id, created_at);
+create index comm_messages_parent on comm_messages (parent_id);
+
+create table comm_message_edits (                    -- prior versions, kept forever
+  id          bigint generated always as identity primary key,
+  message_id  uuid not null references comm_messages(id),
+  key_id      uuid not null references comm_keys(id),
+  nonce       bytea not null,
+  ciphertext  bytea not null,
+  replaced_at timestamptz not null default now()
+);
+
+create table comm_attachments (
+  id            uuid primary key default gen_random_uuid(),
+  message_id    uuid not null references comm_messages(id),
+  folder        text,                                -- top folder name when uploaded as a folder
+  rel_path      text not null,                       -- path inside the folder (or the file name)
+  storage_path  text not null unique,                -- comm-files/{space}/{client|internal}/{message}/{rel_path}; encrypted object
+  sha256        char(64) not null check (sha256 ~ '^[0-9a-f]{64}$'),
+  size_bytes    bigint not null check (size_bytes > 0),
+  mime_type     text not null,
+  filed_document_id uuid references fund_documents(id),  -- when filed to a fund's corporate documents
+  created_at    timestamptz not null default now()
+);
+
+create table comm_reactions (
+  message_id uuid references comm_messages(id),
+  user_id    uuid references comm_people(user_id),
+  emoji      text not null check (char_length(emoji) <= 8),
+  primary key (message_id, user_id, emoji)
+);
+
+create table comm_reads (
+  user_id     uuid references comm_people(user_id),
+  channel_id  uuid references comm_channels(id),
+  direct_id   uuid references comm_directs(id),
+  read_at     timestamptz not null,
+  check ((channel_id is null) <> (direct_id is null))
+);
+create unique index comm_reads_channel on comm_reads (user_id, channel_id) where channel_id is not null;
+create unique index comm_reads_direct on comm_reads (user_id, direct_id) where direct_id is not null;
+
+create table comm_requests (
+  id            uuid primary key default gen_random_uuid(),
+  kind          text not null check (kind in ('channel','guest','colleague')),
+  space_id      text not null references comm_spaces(id),
+  client_id     text not null references comm_clients(id),
+  requested_by  uuid not null references comm_people(user_id),
+  subject       text not null,
+  detail        text,
+  status        text not null default 'pending' check (status in ('pending','approved','declined')),
+  decided_by    uuid references comm_people(user_id),
+  decided_at    timestamptz,
+  created_at    timestamptz not null default now(),
+  check ((status = 'pending') = (decided_by is null))
+);
+
+-- ───────────────────────── access functions ─────────────────────────
+create or replace function comm_me() returns comm_people language sql stable security definer set search_path = public as $$
+  select * from comm_people where user_id = auth.uid()
+    and (client_role is distinct from 'guest' or guest_expires >= current_date)
+$$;
+
+create or replace function comm_is_admin() returns boolean language sql stable security definer set search_path = public as $$
+  select coalesce((select is_admin from comm_me()), false)
+$$;
+
+create or replace function comm_space_role(p_space text) returns text language sql stable security definer set search_path = public as $$
+  select case
+    when comm_is_admin() then 'admin'
+    when exists (select 1 from comm_spaces s where s.id = p_space and s.owner_id = auth.uid()) then 'owner'
+    when exists (select 1 from comm_space_staff st where st.space_id = p_space and st.user_id = auth.uid()) then 'member'
+  end
+$$;
+
+create or replace function comm_can_see_channel(p_channel uuid) returns boolean language plpgsql stable security definer set search_path = public as $$
+declare ch comm_channels; me comm_people;
+begin
+  select * into ch from comm_channels where id = p_channel;
+  me := comm_me();
+  if ch.id is null or me.user_id is null then return false; end if;
+  if me.org = 'aurum' then
+    if comm_is_admin() then return true; end if;
+    if comm_space_role(ch.space_id) is null then return false; end if;
+    return not ch.is_private or exists (select 1 from comm_channel_members m where m.channel_id = ch.id and m.user_id = me.user_id);
+  end if;
+  if ch.client_id is distinct from me.org then return false; end if;
+  if me.client_role = 'guest' or ch.is_private then
+    return exists (select 1 from comm_channel_members m where m.channel_id = ch.id and m.user_id = me.user_id);
+  end if;
+  return true;
+end $$;
+
+create or replace function comm_in_direct(p_direct uuid) returns boolean language sql stable security definer set search_path = public as $$
+  select exists (select 1 from comm_direct_members where direct_id = p_direct and user_id = (select user_id from comm_me()))
+$$;
+
+create or replace function comm_can_see_message(p_message uuid) returns boolean language sql stable security definer set search_path = public as $$
+  select coalesce((select case when m.channel_id is not null then comm_can_see_channel(m.channel_id) else comm_in_direct(m.direct_id) end
+                   from comm_messages m where m.id = p_message), false)
+$$;
+
+-- ───────────────────────── integrity triggers ─────────────────────────
+-- Messages: no deletes; body changes keep the old version; author, place and time never change.
+create or replace function comm_guard_message() returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if tg_op = 'DELETE' then raise exception 'messages cannot be deleted'; end if;
+  if (new.id, new.channel_id, new.direct_id, new.parent_id, new.author_id, new.created_at)
+     is distinct from (old.id, old.channel_id, old.direct_id, old.parent_id, old.author_id, old.created_at) then
+    raise exception 'only the text and pin of a message may change';
+  end if;
+  if new.ciphertext is distinct from old.ciphertext then
+    if auth.uid() is distinct from old.author_id then raise exception 'only the author can edit a message'; end if;
+    insert into comm_message_edits (message_id, key_id, nonce, ciphertext) values (old.id, old.key_id, old.nonce, old.ciphertext);
+    new.edited_at := now();
+  end if;
+  return new;
+end $$;
+create trigger comm_messages_guard before update or delete on comm_messages for each row execute function comm_guard_message();
+
+-- The key used must belong to the message's workspace.
+create or replace function comm_check_message_key() returns trigger language plpgsql security definer set search_path = public as $$
+declare k comm_keys; ch comm_channels;
+begin
+  select * into k from comm_keys where id = new.key_id;
+  if k.retired_at is not null then raise exception 'key % is retired', k.id; end if;
+  if new.channel_id is not null then
+    select * into ch from comm_channels where id = new.channel_id;
+    if ch.archived_at is not null then raise exception 'channel is archived'; end if;
+    if k.space_id <> ch.space_id or k.client_id is distinct from ch.client_id then raise exception 'wrong workspace key'; end if;
+  elsif k.space_id <> 'aurum' or k.client_id is not null then
+    raise exception 'direct messages use the firm key';
+  end if;
+  if new.parent_id is not null and exists (select 1 from comm_messages p where p.id = new.parent_id and p.parent_id is not null) then
+    raise exception 'threads are one level deep';
+  end if;
+  return new;
+end $$;
+create trigger comm_messages_key before insert or update of key_id on comm_messages for each row execute function comm_check_message_key();
+
+create or replace function comm_forbid_change() returns trigger language plpgsql as $$
+begin raise exception '% rows are permanent', tg_table_name; end $$;
+create trigger comm_edits_immutable before update or delete on comm_message_edits for each row execute function comm_forbid_change();
+create trigger comm_attachments_no_delete before delete on comm_attachments for each row execute function comm_forbid_change();
+
+-- Attachments: only the filing link may be set, once.
+create or replace function comm_guard_attachment() returns trigger language plpgsql as $$
+begin
+  if (new.id, new.message_id, new.rel_path, new.storage_path, new.sha256, new.size_bytes, new.mime_type)
+     is distinct from (old.id, old.message_id, old.rel_path, old.storage_path, old.sha256, old.size_bytes, old.mime_type)
+     or old.filed_document_id is not null then
+    raise exception 'attachments are immutable';
+  end if;
+  return new;
+end $$;
+create trigger comm_attachments_guard before update on comm_attachments for each row execute function comm_guard_attachment();
+
+-- Requests: decided once, by the space owner or the admin, never by the requester.
+create or replace function comm_decide_request() returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if old.status <> 'pending' then raise exception 'request already decided'; end if;
+  if (new.kind, new.space_id, new.client_id, new.requested_by, new.subject, new.created_at)
+     is distinct from (old.kind, old.space_id, old.client_id, old.requested_by, old.subject, old.created_at) then
+    raise exception 'a request cannot be rewritten';
+  end if;
+  if new.decided_by = new.requested_by then raise exception 'requests are approved by someone else'; end if;
+  if not exists (select 1 from comm_people p where p.user_id = new.decided_by and (p.is_admin
+                   or exists (select 1 from comm_spaces s where s.id = new.space_id and s.owner_id = p.user_id))) then
+    raise exception 'only the space owner or the Aurum admin can decide';
+  end if;
+  new.decided_at := now();
+  return new;
+end $$;
+create trigger comm_requests_decide before update on comm_requests for each row execute function comm_decide_request();
+create trigger comm_requests_no_delete before delete on comm_requests for each row execute function comm_forbid_change();
+
+-- Audit: every message, attachment, access change and decision lands in the append-only audit log.
+create or replace function comm_audit() returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  insert into audit_log (user_id, action, object_type, object_id, detail)
+  values (auth.uid(), lower(tg_op), tg_table_name,
+          coalesce(to_jsonb(new) ->> 'id', to_jsonb(new) ->> 'channel_id'),
+          (to_jsonb(new) - 'ciphertext' - 'nonce'));
+  return new;
+end $$;
+create trigger comm_audit_messages after insert or update on comm_messages for each row execute function comm_audit();
+create trigger comm_audit_attachments after insert or update on comm_attachments for each row execute function comm_audit();
+create trigger comm_audit_members after insert on comm_channel_members for each row execute function comm_audit();
+create trigger comm_audit_channels after insert or update on comm_channels for each row execute function comm_audit();
+create trigger comm_audit_requests after insert or update on comm_requests for each row execute function comm_audit();
+
+-- ───────────────────────── row level security ─────────────────────────
+alter table comm_spaces enable row level security;
+alter table comm_clients enable row level security;
+alter table comm_client_spaces enable row level security;
+alter table comm_people enable row level security;
+alter table comm_space_staff enable row level security;
+alter table comm_keys enable row level security;           -- no policies: service role only
+alter table comm_channels enable row level security;
+alter table comm_channel_members enable row level security;
+alter table comm_directs enable row level security;
+alter table comm_direct_members enable row level security;
+alter table comm_messages enable row level security;
+alter table comm_message_edits enable row level security;
+alter table comm_attachments enable row level security;
+alter table comm_reactions enable row level security;
+alter table comm_reads enable row level security;
+alter table comm_requests enable row level security;
+
+create policy spaces_read on comm_spaces for select using (comm_space_role(id) is not null);
+create policy clients_read on comm_clients for select using ((select org from comm_me()) in ('aurum', id));
+create policy client_spaces_read on comm_client_spaces for select using ((select org from comm_me()) in ('aurum', client_id));
+create policy people_read on comm_people for select using (
+  (select org from comm_me()) = 'aurum' or user_id = auth.uid() or org in ('aurum', (select org from comm_me())));
+create policy staff_read on comm_space_staff for select using ((select org from comm_me()) = 'aurum');
+
+create policy channels_read on comm_channels for select using (comm_can_see_channel(id));
+create policy channels_create on comm_channels for insert with check (
+  created_by = auth.uid() and comm_space_role(space_id) in ('admin','owner'));
+create policy channel_members_read on comm_channel_members for select using (comm_can_see_channel(channel_id));
+create policy channel_members_add on comm_channel_members for insert with check (
+  added_by = auth.uid() and comm_space_role((select space_id from comm_channels c where c.id = channel_id)) in ('admin','owner'));
+
+create policy directs_read on comm_directs for select using (comm_in_direct(id));
+create policy direct_members_read on comm_direct_members for select using (comm_in_direct(direct_id));
+
+create policy messages_read on comm_messages for select using (comm_can_see_message(id));
+create policy messages_post on comm_messages for insert with check (
+  author_id = auth.uid()
+  and (case when channel_id is not null then comm_can_see_channel(channel_id)
+            and (not (select announce from comm_channels c where c.id = channel_id) or comm_space_role((select space_id from comm_channels c where c.id = channel_id)) in ('admin','owner'))
+       else comm_in_direct(direct_id) end));
+create policy messages_edit on comm_messages for update using (author_id = auth.uid() or comm_can_see_message(id));
+create policy edits_read on comm_message_edits for select using (comm_is_admin());
+
+create policy attachments_read on comm_attachments for select using (comm_can_see_message(message_id));
+create policy attachments_add on comm_attachments for insert with check (
+  exists (select 1 from comm_messages m where m.id = message_id and m.author_id = auth.uid()));
+create policy attachments_file on comm_attachments for update using ((select org from comm_me()) = 'aurum' and comm_can_see_message(message_id));
+
+create policy reactions_read on comm_reactions for select using (comm_can_see_message(message_id));
+create policy reactions_mine on comm_reactions for all using (user_id = auth.uid()) with check (user_id = auth.uid() and comm_can_see_message(message_id));
+create policy reads_mine on comm_reads for all using (user_id = auth.uid()) with check (user_id = auth.uid());
+
+create policy requests_read on comm_requests for select using (
+  requested_by = auth.uid() or comm_space_role(space_id) in ('admin','owner'));
+create policy requests_create on comm_requests for insert with check (
+  requested_by = auth.uid() and status = 'pending'
+  and exists (select 1 from comm_people p where p.user_id = auth.uid() and p.org = client_id and p.client_role = 'admin')
+  and exists (select 1 from comm_client_spaces cs where cs.client_id = comm_requests.client_id and cs.space_id = comm_requests.space_id));
+create policy requests_decide on comm_requests for update using (comm_space_role(space_id) in ('admin','owner'));
+
+-- ───────────────────────── storage ─────────────────────────
+do $$
+begin
+  if exists (select 1 from information_schema.schemata where schema_name = 'storage') then
+    insert into storage.buckets (id, name, public, file_size_limit)
+    values ('comm-files', 'comm-files', false, 524288000)
+    on conflict (id) do nothing;
+    execute $p$create policy comm_files_read on storage.objects for select
+      using (bucket_id = 'comm-files' and exists (select 1 from public.comm_attachments a where a.storage_path = storage.objects.name and public.comm_can_see_message(a.message_id)))$p$;
+  end if;
+end $$;
+
+-- ════════ 20261126000000_reporting_studio.sql ════════
+-- Aurum Platform — quarter close and Report Studio.
+-- Mirrors src/lib/reporting/store.ts (quarter closes) and src/lib/studio/store.ts (reports). Until a Supabase project is
+-- connected the app keeps both in the browser; src/lib/studio/persist.ts switches to these tables when the keys exist.
+--
+-- Rules enforced here, not only in the interface:
+--   • content changes only while a report is a draft, by someone who may prepare reports for the fund;
+--   • status moves one step at a time, each step by the permission that owns it, and nobody approves a report they sent
+--     for review (four eyes);
+--   • versions and data snapshots are append-only; a published version is never edited (corrections open a new draft);
+--   • internal comments and section reviews never reach investors;
+--   • investors read only published reports written for partners, of funds they hold, and statements addressed to them.
+
+-- ───────────────────────── Permissions (generated from src/lib/access.ts) ─────────────────────────
+insert into permissions (key, area, label) values
+  ('reports.prepare', 'Reporting', 'Prepare reports and quarter closes'),
+  ('reports.review', 'Reporting', 'Review and approve reports'),
+  ('reports.publish', 'Reporting', 'Publish reports to investors'),
+  ('reports.approve_gp', 'Reporting', 'Approve reporting packages as the manager')
+on conflict (key) do nothing;
+
+insert into role_permissions (role_id, permission_key) values
+  ('fund_services_head', 'reports.prepare'),
+  ('fund_services_head', 'reports.review'),
+  ('fund_services_head', 'reports.publish'),
+  ('fund_accountant', 'reports.prepare'),
+  ('gp_principal', 'reports.approve_gp')
+on conflict do nothing;
+
+-- ───────────────────────── Quarter close ─────────────────────────
+create table quarter_closes (
+  fund_id      text not null references funds,
+  period       text not null check (period ~ '^\d{4}-Q[1-4]$'),
+  status       text not null default 'preparing' check (status in ('preparing','in_review','with_gp','published')),
+  -- checklist state, valuation requests, adjustments, letter blocks and sign-offs, as the app models them
+  payload      jsonb not null default '{}',
+  prepared_by  uuid references auth.users,
+  reviewed_by  uuid references auth.users,
+  gp_approved_by uuid references auth.users,
+  published_at timestamptz,
+  updated_at   timestamptz not null default now(),
+  primary key (fund_id, period),
+  check (reviewed_by is null or reviewed_by <> prepared_by)
+);
+alter table quarter_closes enable row level security;
+
+create policy closes_read on quarter_closes for select using (has_permission('fund.view', fund_id) or has_permission('reports.approve_gp', fund_id));
+create policy closes_prepare on quarter_closes for insert with check (has_permission('reports.prepare', fund_id) and status = 'preparing');
+create policy closes_update on quarter_closes for update
+  using (status <> 'published' and (has_permission('reports.prepare', fund_id) or has_permission('reports.review', fund_id) or has_permission('reports.approve_gp', fund_id)))
+  with check (
+    (status = 'preparing'  and has_permission('reports.prepare', fund_id)) or
+    (status = 'in_review'  and (has_permission('reports.prepare', fund_id) or has_permission('reports.review', fund_id))) or
+    (status = 'with_gp'    and (has_permission('reports.review', fund_id) or has_permission('reports.approve_gp', fund_id))) or
+    (status = 'published'  and has_permission('reports.publish', fund_id))
+  );
+
+-- ───────────────────────── Reports ─────────────────────────
+create table reports (
+  id            text primary key,
+  template      text not null check (template in ('quarterly-fund','annual-fund','capital-account','portfolio-performance','family-wealth','factsheet','capital-activity','gp-management','investor-letter')),
+  subject       text not null default 'fund' check (subject in ('fund','family')),
+  fund_id       text references funds,          -- set for fund reports
+  family_id     text,                           -- set for family reports
+  investor_id   text references investors,      -- a statement addressed to one partner
+  locale        text not null default 'en' check (locale in ('en','pt')),
+  period        text not null check (period ~ '^\d{4}-Q[1-4]$'),
+  name          text not null,
+  status        text not null default 'draft' check (status in ('draft','in_review','approved','published','archived')),
+  archived_from text check (archived_from in ('draft','in_review','approved','published')),
+  design        jsonb not null,
+  pages         jsonb not null,                 -- pages of typed blocks; figures are {{keys}}, never values
+  review        jsonb not null default '{}',    -- section reviews while in review (internal)
+  snapshot_id   uuid,                           -- the frozen data the report shows; null = live
+  created_by    uuid not null references auth.users default auth.uid(),
+  sent_by       uuid references auth.users,     -- who sent it for review (cannot approve it)
+  created_at    timestamptz not null default now(),
+  modified_at   timestamptz not null default now(),
+  modified_by   uuid references auth.users default auth.uid(),
+  check ((subject = 'fund') = (fund_id is not null)),
+  check ((subject = 'family') = (family_id is not null)),
+  check (investor_id is null or template = 'capital-account')
+);
+create index reports_fund_period on reports (fund_id, period);
+alter table reports enable row level security;
+
+-- Family reports are scoped at platform level until families have their own scope type.
+create or replace function report_can(p_perm text, p_fund text) returns boolean
+language sql stable as $$ select case when p_fund is null then has_permission(p_perm) else has_permission(p_perm, p_fund) end $$;
+
+create policy reports_staff_read on reports for select
+  using (report_can('fund.view', fund_id) or report_can('reports.prepare', fund_id) or report_can('reports.approve_gp', fund_id));
+
+create policy reports_investor_read on reports for select
+  using (
+    status = 'published'
+    and template in ('quarterly-fund','annual-fund','capital-account','capital-activity','investor-letter','factsheet')
+    and fund_id in (select c.fund_id from commitments c where c.investor_id in (select my_investor_ids()))
+    and (investor_id is null or investor_id in (select my_investor_ids()))
+  );
+
+create policy reports_create on reports for insert
+  with check (status = 'draft' and created_by = auth.uid() and report_can('reports.prepare', fund_id));
+
+create policy reports_update on reports for update
+  using (report_can('reports.prepare', fund_id) or report_can('reports.review', fund_id) or report_can('reports.publish', fund_id))
+  with check (true);  -- the transition trigger below decides what a change may be
+
+-- Status moves and content locks.
+create or replace function check_report_change() returns trigger language plpgsql as $$
+declare
+  content_changed boolean := new.pages is distinct from old.pages or new.design is distinct from old.design
+                             or new.name is distinct from old.name or new.locale is distinct from old.locale
+                             or new.investor_id is distinct from old.investor_id;
+begin
+  if new.id <> old.id or new.template <> old.template or new.fund_id is distinct from old.fund_id
+     or new.family_id is distinct from old.family_id or new.period <> old.period or new.created_by <> old.created_by then
+    raise exception 'A report''s template, subject and period are fixed; duplicate it instead';
+  end if;
+
+  if content_changed and not (old.status = 'draft' and new.status = 'draft' and report_can('reports.prepare', old.fund_id)) then
+    raise exception 'Report content can only change in draft, by someone who prepares reports';
+  end if;
+
+  if new.status <> old.status then
+    if not (
+      (old.status = 'draft'     and new.status = 'in_review' and report_can('reports.prepare', old.fund_id) and new.snapshot_id is not null) or
+      (old.status = 'in_review' and new.status = 'draft'     and (report_can('reports.prepare', old.fund_id) or report_can('reports.review', old.fund_id))) or
+      (old.status = 'in_review' and new.status = 'approved'  and report_can('reports.review', old.fund_id) and old.sent_by is distinct from auth.uid()) or
+      (old.status = 'approved'  and new.status = 'published' and report_can('reports.publish', old.fund_id)) or
+      (old.status = 'approved'  and new.status = 'draft'     and (report_can('reports.prepare', old.fund_id) or report_can('reports.review', old.fund_id))) or
+      (old.status = 'published' and new.status = 'draft'     and report_can('reports.prepare', old.fund_id)) or   -- a correction
+      (new.status = 'archived'  and report_can('reports.prepare', old.fund_id) and new.archived_from = old.status) or
+      (old.status = 'archived'  and new.status = old.archived_from and report_can('reports.prepare', old.fund_id))
+    ) then
+      raise exception 'Report status cannot move from % to % for this user', old.status, new.status;
+    end if;
+    if new.status = 'in_review' then new.sent_by := auth.uid(); end if;
+  elsif old.status in ('approved','published','archived') and new.snapshot_id is distinct from old.snapshot_id then
+    raise exception 'The data of an approved or published report is frozen';
+  end if;
+
+  new.modified_at := now();
+  new.modified_by := auth.uid();
+  return new;
+end $$;
+create trigger report_change before update on reports for each row execute function check_report_change();
+
+-- Reports are archived, never deleted.
+create or replace function forbid_report_delete() returns trigger language plpgsql as $$
+begin raise exception 'Reports are archived, not deleted'; end $$;
+create trigger report_no_delete before delete on reports for each row execute function forbid_report_delete();
+
+-- ───────────────────────── Snapshots and versions (append-only) ─────────────────────────
+create table report_snapshots (
+  id         uuid primary key default gen_random_uuid(),
+  report_id  text not null references reports,
+  data       jsonb not null,                    -- the ReportData the report was reviewed or published on
+  taken_at   timestamptz not null default now(),
+  taken_by   uuid not null references auth.users default auth.uid()
+);
+alter table reports add constraint reports_snapshot_fk foreign key (snapshot_id) references report_snapshots;
+
+create table report_versions (
+  report_id  text not null references reports,
+  n          int not null,
+  status     text not null check (status in ('draft','in_review','approved','published','archived')),
+  note       text not null,
+  snapshot_id uuid references report_snapshots,
+  pages      jsonb,                             -- the content as approved or published
+  at         timestamptz not null default now(),
+  by_user    uuid not null references auth.users default auth.uid(),
+  primary key (report_id, n)
+);
+
+create or replace function forbid_history_change() returns trigger language plpgsql as $$
+begin raise exception 'Report history is append-only'; end $$;
+create trigger snapshots_append_only before update or delete on report_snapshots for each row execute function forbid_history_change();
+create trigger versions_append_only before update or delete on report_versions for each row execute function forbid_history_change();
+
+alter table report_snapshots enable row level security;
+alter table report_versions enable row level security;
+
+create policy snapshots_read on report_snapshots for select using (exists (select 1 from reports r where r.id = report_id));  -- RLS on reports applies
+create policy snapshots_write on report_snapshots for insert
+  with check (taken_by = auth.uid() and exists (select 1 from reports r where r.id = report_id and report_can('reports.prepare', r.fund_id)));
+create policy versions_read on report_versions for select
+  using (exists (select 1 from reports r where r.id = report_id and (report_can('fund.view', r.fund_id) or report_can('reports.prepare', r.fund_id))));
+create policy versions_write on report_versions for insert
+  with check (by_user = auth.uid() and exists (select 1 from reports r where r.id = report_id
+    and (report_can('reports.prepare', r.fund_id) or report_can('reports.review', r.fund_id) or report_can('reports.publish', r.fund_id))));
+
+-- ───────────────────────── Internal comments (never published) ─────────────────────────
+create table report_comments (
+  id          uuid primary key default gen_random_uuid(),
+  report_id   text not null references reports,
+  page_id     text not null,
+  block_id    text not null,
+  parent_id   uuid references report_comments,  -- replies
+  author      uuid not null references auth.users default auth.uid(),
+  body        text not null check (length(body) between 1 and 4000),
+  resolved_at timestamptz,
+  resolved_by uuid references auth.users,
+  created_at  timestamptz not null default now()
+);
+alter table report_comments enable row level security;
+
+create policy comments_read on report_comments for select
+  using (exists (select 1 from reports r where r.id = report_id
+    and (report_can('reports.prepare', r.fund_id) or report_can('reports.review', r.fund_id) or report_can('reports.publish', r.fund_id))));
+create policy comments_write on report_comments for insert
+  with check (author = auth.uid() and exists (select 1 from reports r where r.id = report_id
+    and (report_can('reports.prepare', r.fund_id) or report_can('reports.review', r.fund_id))));
+create policy comments_resolve on report_comments for update
+  using (exists (select 1 from reports r where r.id = report_id and (report_can('reports.prepare', r.fund_id) or report_can('reports.review', r.fund_id))))
+  with check (resolved_by = auth.uid());
+
+-- Only resolving changes a comment; its text and author stay as written.
+create or replace function check_comment_change() returns trigger language plpgsql as $$
+begin
+  if new.body <> old.body or new.author <> old.author or new.report_id <> old.report_id or new.block_id <> old.block_id then
+    raise exception 'Comments are not edited; reply instead';
+  end if;
+  return new;
+end $$;
+create trigger comment_change before update on report_comments for each row execute function check_comment_change();
+create trigger comments_no_delete before delete on report_comments for each row execute function forbid_history_change();
+
+-- ════════ 20261130000000_signin_and_status.sql ════════
+-- Sign-in and status (Phase 0, 30 Nov 2026)
+--
+-- 1. Nobody signs up on their own. A platform administrator invites people from the Supabase dashboard
+--    (Authentication → Users → Invite user) with their name and role in the user metadata, for example
+--    { "full_name": "Luiza Andrade", "role": "staff_admin" }. The trigger below creates their profile from it.
+--    An invited user with no valid role gets no profile, and so no access, until an administrator sets one.
+-- 2. platform_status() lets the app's Database page confirm the setup ran, without exposing any data.
+
+create or replace function handle_new_user() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare
+  r text := new.raw_user_meta_data ->> 'role';
+begin
+  if r is not null and r in (select unnest(enum_range(null::app_role))::text) then
+    insert into profiles (user_id, full_name, role)
+    values (new.id, coalesce(nullif(new.raw_user_meta_data ->> 'full_name', ''), new.email), r::app_role)
+    on conflict (user_id) do nothing;
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created after insert on auth.users
+  for each row execute function handle_new_user();
+
+-- A signed-in person may read their own profile (name and role), nothing else.
+drop policy if exists profiles_self_read on profiles;
+create policy profiles_self_read on profiles for select using (user_id = auth.uid());
+
+create or replace function platform_status() returns jsonb
+language sql stable security definer set search_path = public as $$
+  select jsonb_build_object(
+    'tables', (select count(*) from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE'),
+    'policies', (select count(*) from pg_policies where schemaname = 'public'),
+    'setup', '2026-11-30'
+  );
+$$;
+grant execute on function platform_status() to anon, authenticated;

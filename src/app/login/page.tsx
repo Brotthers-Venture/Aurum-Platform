@@ -6,6 +6,8 @@ import { Eye, EyeOff, Lock } from "lucide-react";
 import { AuthShell, Field, inputClass } from "@/components/auth/AuthShell";
 import { Button } from "@/components/ui";
 import { useBrand } from "@/components/brand/BrandProvider";
+import { EmailLinkForm } from "@/components/auth/EmailLinkForm";
+import { supabaseConfigured } from "@/lib/supabase/config";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -28,6 +30,15 @@ export default function LoginPage() {
     } catch {}
     setTimeout(() => router.push("/login/verify"), 450);
   }
+
+  if (supabaseConfigured)
+    return (
+      <AuthShell>
+        <h2 className="font-serif text-[24px] leading-tight text-ink-900">Welcome to {brand.legalName}</h2>
+        <p className="mt-1.5 text-[13px] text-stone-500">Sign in to your account.</p>
+        <EmailLinkForm next="/admin" variant="aurum" />
+      </AuthShell>
+    );
 
   return (
     <AuthShell>

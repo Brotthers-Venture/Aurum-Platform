@@ -8,6 +8,8 @@ import { AuthShell, Field, inputClass } from "@/components/auth/AuthShell";
 import { Button } from "@/components/ui";
 import { useBrand } from "@/components/brand/BrandProvider";
 import { entranceById } from "@/lib/entrances";
+import { EmailLinkForm } from "@/components/auth/EmailLinkForm";
+import { supabaseConfigured } from "@/lib/supabase/config";
 
 /** Sign-in for one door (investors, clients, a client company, a solution), in that door's look. */
 export function EntranceSignIn({ id }: { id: string }) {
@@ -32,34 +34,40 @@ export function EntranceSignIn({ id }: { id: string }) {
       <p className="mt-1.5 text-[13px] text-stone-500">
         {door.group === "Investors" ? "Sign in to your investor account." : door.group === "Clients" ? "Sign in to your client portal." : `Sign in to ${door.name}.`}
       </p>
-      <form
-        className="mt-6 space-y-5"
-        noValidate
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (!/^\S+@\S+\.\S+$/.test(email)) return setError("Enter your email address.");
-          setError(null);
-          router.push(door.to);
-        }}
-      >
-        <Field label="Email address">
-          <input type="email" autoComplete="username" className={inputClass} placeholder="name@company.com" value={email} onChange={(e) => setEmail(e.target.value)} />
-        </Field>
-        <Field label="Password">
-          <input type="password" autoComplete="current-password" className={inputClass} defaultValue="" />
-        </Field>
-        {error && <p className="text-[12.5px] text-[#9A4422]">{error}</p>}
-        <Button type="submit" variant="brand" size="lg" className="w-full">
-          Continue
-        </Button>
-      </form>
-      <p className="mt-6 flex items-start gap-2 text-[12px] text-stone-500">
-        <Lock size={13} strokeWidth={1.8} className="mt-[2px] shrink-0" />
-        Multi-factor authentication is required for every session.
-      </p>
-      <p className="mt-4 rounded-[8px] bg-stone-50 px-3.5 py-3 text-[12px] leading-relaxed text-stone-500">
-        <span className="font-semibold text-stone-600">Preview.</span> Any password works. The look of this page is set in Brand &amp; white label → Entrances.
-      </p>
+      {supabaseConfigured ? (
+        <EmailLinkForm next={door.to} />
+      ) : (
+        <>
+          <form
+            className="mt-6 space-y-5"
+            noValidate
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!/^\S+@\S+\.\S+$/.test(email)) return setError("Enter your email address.");
+              setError(null);
+              router.push(door.to);
+            }}
+          >
+            <Field label="Email address">
+              <input type="email" autoComplete="username" className={inputClass} placeholder="name@company.com" value={email} onChange={(e) => setEmail(e.target.value)} />
+            </Field>
+            <Field label="Password">
+              <input type="password" autoComplete="current-password" className={inputClass} defaultValue="" />
+            </Field>
+            {error && <p className="text-[12.5px] text-[#9A4422]">{error}</p>}
+            <Button type="submit" variant="brand" size="lg" className="w-full">
+              Continue
+            </Button>
+          </form>
+          <p className="mt-6 flex items-start gap-2 text-[12px] text-stone-500">
+            <Lock size={13} strokeWidth={1.8} className="mt-[2px] shrink-0" />
+            Multi-factor authentication is required for every session.
+          </p>
+          <p className="mt-4 rounded-[8px] bg-stone-50 px-3.5 py-3 text-[12px] leading-relaxed text-stone-500">
+            <span className="font-semibold text-stone-600">Preview.</span> Any password works. The look of this page is set in Brand &amp; white label → Entrances.
+          </p>
+        </>
+      )}
     </AuthShell>
   );
 }
