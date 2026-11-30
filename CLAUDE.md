@@ -7,7 +7,7 @@ administration, corporate services and client portals for GPs, LPs and companies
 offshore. It is sold **B2B and white-label**: other firms run it under their own brand.
 
 Owner: Luca Ott (founder). Deployed on Vercel from GitHub (`Brotthers-Venture/aurum-platform`, branch `main`).
-Live: https://aurum-platform-6sal.vercel.app
+Live: https://aurum-platform-green.vercel.app (Vercel project "aurum-platform")
 
 ## Map of the app
 - `src/app/admin` — the firm's console. Hub (`/admin`) with six **solutions** (Fund live, Corporate live, others
