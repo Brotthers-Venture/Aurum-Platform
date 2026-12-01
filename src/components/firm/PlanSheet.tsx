@@ -169,14 +169,16 @@ export function PlanSheet({
             >
               <Download size={14} /> Export
             </button>
-            <a
-              href={`/pmo-report?plan=${seed.id}${party === "all" ? "" : `&party=${party}`}`}
-              target="_blank"
-              rel="noreferrer"
-              className="flex h-9 items-center gap-1.5 rounded-[10px] bg-brand px-3 text-[12.5px] font-semibold text-brand-ink hover:opacity-90"
-            >
-              <FileText size={14} /> PDF report
-            </a>
+            {!readOnly && (
+              <a
+                href={`/pmo-report?plan=${seed.id}${party === "all" ? "" : `&party=${party}`}`}
+                target="_blank"
+                rel="noreferrer"
+                className="flex h-9 items-center gap-1.5 rounded-[10px] bg-brand px-3 text-[12.5px] font-semibold text-brand-ink hover:opacity-90"
+              >
+                <FileText size={14} /> PDF report
+              </a>
+            )}
           </div>
         </div>
 
