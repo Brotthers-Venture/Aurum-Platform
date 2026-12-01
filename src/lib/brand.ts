@@ -53,11 +53,12 @@ export type Brand = {
   entrances?: Record<string, { backdrop?: LoginBackdrop; image?: string; eyebrow?: string; headline?: string; text?: string }>;
   legal: { footer: string; privacyUrl: string; termsUrl: string };
   /**
-   * The solutions this firm offers its clients, by solution id (see lib/solutions). They decide the doors on the
-   * sign-in page: an investor portal with Fund or Offering, a client portal only with Multi-Family Office, company
-   * formation with Corporate. Unset: every live solution, as for the platform's own firm.
+   * Which umbrella this brand is. "firm": the platform's own firm (Aurum), with every solution. "mfo": a
+   * multi-family office running the platform under its own brand for its families. (A GP is the third umbrella and
+   * has its own brand on its portal; see lib/gps.) Families are never an umbrella: they sign in through the client
+   * portal of the firm that serves them, in that firm's brand.
    */
-  solutions?: string[] | null;
+  kind?: "firm" | "mfo";
   /** The firm as fund administrator, printed on capital call notices it issues (the GP approves; the firm signs). */
   administrator?: { entity: string; address: string; phone?: string };
 };
@@ -97,6 +98,7 @@ export const AURUM: Brand = {
     backdrop: "field",
   },
   legal: { footer: "Aurum Asset Management · Orlando, Florida", privacyUrl: "#", termsUrl: "#" },
+  kind: "firm",
 };
 
 /** Sample client brands, fictional, to show the range a tenant can reach. */
@@ -120,18 +122,18 @@ export const PRESETS: Brand[] = [
     login: {
       eyebrow: "Northbridge Fiduciary Partners",
       headline: "Stewardship, in writing.",
-      text: "Administration and reporting for private funds and family holding structures.",
+      text: "Administration and reporting for families and their holding structures.",
       backdrop: "ink",
     },
     legal: { footer: "Northbridge Fiduciary Partners · Boston, Massachusetts", privacyUrl: "#", termsUrl: "#" },
-    solutions: ["fund", "multi-family"],
+    kind: "mfo",
   },
   {
     ...AURUM,
     id: "halcyon",
     name: "Halcyon",
-    legalName: "Halcyon Corporate Services",
-    tagline: "Corporate Services",
+    legalName: "Halcyon Family Office",
+    tagline: "Family Office",
     domain: "halcyoncs.com",
     supportEmail: "desk@halcyoncs.com",
     city: "Miami, Florida",
@@ -142,13 +144,13 @@ export const PRESETS: Brand[] = [
     modules: { sales: "#C4682B", pmo: "#7B55A6", communication: "#1F8A84", dataroom: "#3B63C4", billing: "#4C8A33", compliance: "#A1384A" },
     fonts: { serif: "palatino", sans: "system" },
     login: {
-      eyebrow: "Halcyon Corporate Services",
+      eyebrow: "Halcyon Family Office",
       headline: "Calm administration.",
-      text: "Entities, compliance and records for companies operating across the Americas.",
+      text: "Entities, accounts and records for families across the Americas, kept in one place.",
       backdrop: "stone",
     },
-    legal: { footer: "Halcyon Corporate Services · Miami, Florida", privacyUrl: "#", termsUrl: "#" },
-    solutions: ["corporate"],
+    legal: { footer: "Halcyon Family Office · Miami, Florida", privacyUrl: "#", termsUrl: "#" },
+    kind: "mfo",
   },
 ];
 
@@ -271,6 +273,8 @@ export function loadBrand(): Brand {
     return {
       ...AURUM,
       ...b,
+      // a brand saved before umbrellas existed: anyone but the platform's own firm is a family-office tenant
+      kind: b.kind ?? (b.id === AURUM.id ? "firm" : "mfo"),
       colors: { ...AURUM.colors, ...b.colors },
       modules: { ...AURUM.modules, ...b.modules },
       moduleNames: { ...b.moduleNames },

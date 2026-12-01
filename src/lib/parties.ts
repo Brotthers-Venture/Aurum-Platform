@@ -35,7 +35,7 @@ export const PARTY_LABEL: Record<PartyType, string> = {
 export type Tenant = { id: string; name: string; brandPreset: string };
 export const TENANTS: Tenant[] = [
   { id: "northbridge", name: "Northbridge Fiduciary Partners", brandPreset: "northbridge" },
-  { id: "halcyon", name: "Halcyon Corporate Services", brandPreset: "halcyon" },
+  { id: "halcyon", name: "Halcyon Family Office", brandPreset: "halcyon" },
 ];
 
 export type Member = {
@@ -57,23 +57,72 @@ export type Member = {
 const GP_ORGS = ["strlex", "arbor", "cordillera", "atlantico"];
 const LP_ORGS = ["calloway"];
 /** Clients and who serves them: Valença is a Northbridge client (B2B2C); the rest are Aurum's direct clients. */
-const CLIENT_ORGS: Record<string, string | undefined> = { halvorsen: undefined, valenca: "northbridge", cascade: undefined, altamira: undefined, mazal: undefined, portoreal: undefined, ledgerline: undefined };
+const CLIENT_ORGS: Record<string, string | undefined> = {
+  halvorsen: undefined,
+  valenca: "northbridge",
+  cascade: undefined,
+  altamira: undefined,
+  mazal: undefined,
+  portoreal: undefined,
+  ledgerline: undefined,
+};
 
 const orgName = (org: string) => commsClients.find((c) => c.id === org)?.name ?? org;
 
 export const MEMBERS: Member[] = [
   ...commsPeople
     .filter((p) => p.org === "aurum" && p.id !== "me")
-    .map((p) => ({ id: p.id, name: p.name, email: p.email ?? "", title: p.title, party: "employee" as const, org: "aurum", orgName: "Aurum", role: users.find((u) => u.email === p.email)?.role })),
-  { id: "thiago", name: "Thiago Brandão", email: "thiago@aurumasset.us", title: "Platform administrator", party: "employee", org: "aurum", orgName: "Aurum", role: "platform_admin" },
-  ...commsPeople.filter((p) => GP_ORGS.includes(p.org)).map((p) => ({ id: p.id, name: p.name, email: p.email ?? "", title: p.title, party: "gp" as const, org: p.org, orgName: orgName(p.org), orgAdmin: p.clientRole === "admin" })),
-  ...commsPeople.filter((p) => LP_ORGS.includes(p.org)).map((p) => ({ id: p.id, name: p.name, email: p.email ?? "", title: p.title, party: "lp" as const, org: p.org, orgName: orgName(p.org) })),
+    .map((p) => ({
+      id: p.id,
+      name: p.name,
+      email: p.email ?? "",
+      title: p.title,
+      party: "employee" as const,
+      org: "aurum",
+      orgName: "Aurum",
+      role: users.find((u) => u.email === p.email)?.role,
+    })),
+  {
+    id: "thiago",
+    name: "Thiago Brandão",
+    email: "thiago@aurumasset.us",
+    title: "Platform administrator",
+    party: "employee",
+    org: "aurum",
+    orgName: "Aurum",
+    role: "platform_admin",
+  },
+  ...commsPeople
+    .filter((p) => GP_ORGS.includes(p.org))
+    .map((p) => ({ id: p.id, name: p.name, email: p.email ?? "", title: p.title, party: "gp" as const, org: p.org, orgName: orgName(p.org), orgAdmin: p.clientRole === "admin" })),
+  ...commsPeople
+    .filter((p) => LP_ORGS.includes(p.org))
+    .map((p) => ({ id: p.id, name: p.name, email: p.email ?? "", title: p.title, party: "lp" as const, org: p.org, orgName: orgName(p.org) })),
   ...commsPeople
     .filter((p) => p.org in CLIENT_ORGS)
-    .map((p) => ({ id: p.id, name: p.name, email: p.email ?? "", title: p.title, party: "client" as const, org: p.org, orgName: orgName(p.org), orgAdmin: p.clientRole === "admin", tenantId: CLIENT_ORGS[p.org] })),
+    .map((p) => ({
+      id: p.id,
+      name: p.name,
+      email: p.email ?? "",
+      title: p.title,
+      party: "client" as const,
+      org: p.org,
+      orgName: orgName(p.org),
+      orgAdmin: p.clientRole === "admin",
+      tenantId: CLIENT_ORGS[p.org],
+    })),
   ...commsPeople
     .filter((p) => TENANTS.some((t) => t.id === p.org))
-    .map((p) => ({ id: p.id, name: p.name, email: p.email ?? "", title: p.title, party: "tenant" as const, org: p.org, orgName: orgName(p.org), orgAdmin: p.clientRole === "admin" })),
+    .map((p) => ({
+      id: p.id,
+      name: p.name,
+      email: p.email ?? "",
+      title: p.title,
+      party: "tenant" as const,
+      org: p.org,
+      orgName: orgName(p.org),
+      orgAdmin: p.clientRole === "admin",
+    })),
   { id: "gt-audit", name: "Grant Thornton audit team", email: "audit@gt.com", title: "External auditor", party: "guest", org: "grant-thornton", orgName: "Grant Thornton" },
 ];
 export const memberById = (id: string) => MEMBERS.find((m) => m.id === id);

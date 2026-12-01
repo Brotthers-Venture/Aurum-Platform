@@ -5,7 +5,7 @@
  *
  *   Firm       console sign-in for the firm's own team (the base look)
  *   Investors  default for investors administered directly, and one per manager's investor portal
- *   Clients    default for client portals, and one per client company
+ *   Clients    the client portal, for the families the firm serves (a family never has its own door or brand)
  *   Solutions  one per solution, for people who enter a solution directly
  */
 import { gps } from "@/lib/gps";
@@ -33,17 +33,6 @@ export type Entrance = {
   /** the texts a door shows before anyone writes its own */
   defaults: { eyebrow: string; headline: string; text: string };
 };
-
-/** Client companies with their own portal (not the firm's own tenants or the managers). */
-export const CLIENT_ORGS: { id: string; name: string }[] = [
-  { id: "halvorsen", name: "Halvorsen Family Office" },
-  { id: "valenca", name: "Valença Family Office" },
-  { id: "portoreal", name: "Porto Real Holdings" },
-  { id: "altamira", name: "Altamira Holdings LLC" },
-  { id: "mazal", name: "Mazal Group" },
-  { id: "cascade", name: "Cascade Ridge Partners" },
-  { id: "ledgerline", name: "Ledgerline Digital Ltd." },
-];
 
 export function entrances(b: Pick<Brand, "legalName" | "name" | "login">): Entrance[] {
   return [
@@ -92,17 +81,6 @@ export function entrances(b: Pick<Brand, "legalName" | "name" | "login">): Entra
       to: "/client",
       defaults: { eyebrow: "Client portal", headline: "Everything you own, in order.", text: "Entities, accounts, documents and the people who look after them." },
     },
-    ...CLIENT_ORGS.map((c): Entrance => ({
-      id: `client:${c.id}`,
-      group: "Clients",
-      name: c.name,
-      who: `People at ${c.name}`,
-      parent: "client",
-      path: `/enter/client/${c.id}`,
-      to: "/client",
-      org: c.id,
-      defaults: { eyebrow: "Client portal", headline: c.name, text: "Entities, accounts, documents and the people who look after them." },
-    })),
     ...solutions.map((s): Entrance => ({
       id: `solution:${s.id}`,
       group: "Solutions",
@@ -150,44 +128,36 @@ export function resolveLook(b: Brand, id: string): ResolvedLook {
   };
 }
 
-/* ───────────── the doors a firm's sign-in page offers ───────────── */
-
-/** The solutions a firm offers: its own list, or every live solution when it has none set. */
-export const offeredSolutions = (b: Pick<Brand, "solutions">) => {
-  const live = solutions.filter((s) => s.live);
-  return b.solutions?.length ? live.filter((s) => b.solutions!.includes(s.id)) : live;
-};
-const offers = (b: Pick<Brand, "solutions">, id: string) => offeredSolutions(b).some((s) => s.id === id);
-
-export type Door = { id: string; name: string; who: string; href?: string };
+/* ───────────── the doors on a sign-in page ───────────── */
 
 /**
- * One rule for every firm, the platform's own and every tenant: the sign-in page offers only the doors the firm's
- * solutions open.
- *   Investor portal      the firm offers Fund or Offering (its clients have investors)
- *   Client portal        the firm offers Multi-Family Office (families and their companies)
- *   Team console         always: the firm's own staff
- *   Straight to …        each live solution the firm offers, and company formation with Corporate
- * A manager's own portal (a GP's address) is not a firm: its doors are its investors and its own team.
+ * Three umbrellas, each with fixed doors:
+ *   Aurum (kind "firm")         investor portal (Fund) · client portal (Multi-Family Office) · team console ·
+ *                               straight to a solution · form a new company (Corporate)
+ *   Family-office tenant ("mfo") client portal for its families · team console. Nothing else.
+ *   GP                          its own address and brand: investor portal · team workspace (see BrandedLogin)
+ * A family is never an umbrella: it signs in through its serving firm's client portal, in that firm's brand.
+ * Offering is always a GP's solution, so it never opens a door on a firm's page.
  */
-export function doorsFor(b: Pick<Brand, "name" | "solutions">): { main: Door[]; direct: Door[] } {
-  const main: Door[] = [];
-  if (offers(b, "fund") || offers(b, "offering"))
-    main.push({ id: "investor", name: "Investor portal", who: "Statements, capital calls, distributions and tax documents", href: "/enter/investor" });
-  if (offers(b, "multi-family")) main.push({ id: "client", name: "Client portal", who: "Entities, accounts and documents", href: "/enter/client" });
-  main.push({ id: "firm", name: "Team console", who: `For the ${b.name} team` });
-  const direct: Door[] = [
-    ...offeredSolutions(b).map((s) => ({ id: `solution:${s.id}`, name: s.name, who: s.summary, href: `/enter/${s.id}` })),
-    ...(offers(b, "corporate") ? [{ id: "incorporate", name: "Form a new company", who: "Start an application; about fifteen minutes", href: "/incorporate" }] : []),
-  ];
-  return { main, direct };
+export type Door = { id: string; name: string; who: string; href?: string };
+
+export const isFamilyOffice = (b: Pick<Brand, "kind">) => b.kind === "mfo";
+
+export function doorsFor(b: Pick<Brand, "name" | "kind">): { main: Door[]; direct: Door[] } {
+  const client: Door = { id: "client", name: "Client portal", who: "Entities, accounts and documents", href: "/enter/client" };
+  const team: Door = { id: "firm", name: "Team console", who: `For the ${b.name} team` };
+  if (isFamilyOffice(b)) return { main: [client, team], direct: [] };
+  return {
+    main: [{ id: "investor", name: "Investor portal", who: "Statements, capital calls, distributions and tax documents", href: "/enter/investor" }, client, team],
+    direct: [
+      ...solutions.filter((s) => s.live).map((s) => ({ id: `solution:${s.id}`, name: s.name, who: s.summary, href: `/enter/${s.id}` })),
+      { id: "incorporate", name: "Form a new company", who: "Start an application; about fifteen minutes", href: "/incorporate" },
+    ],
+  };
 }
 
-/** Whether a door's own sign-in page belongs on this firm's platform at all. */
-export function doorOpen(b: Pick<Brand, "name" | "solutions">, id: string) {
-  const top = id.split(":")[0];
-  if (top === "investor") return offers(b, "fund") || offers(b, "offering");
-  if (top === "client") return offers(b, "multi-family");
-  if (top === "solution") return offers(b, id.split(":")[1]);
-  return true;
+/** Whether a door's own sign-in page exists on this firm's platform. A family-office tenant has only its client portal. */
+export function doorOpen(b: Pick<Brand, "kind">, id: string) {
+  if (!isFamilyOffice(b)) return true;
+  return id === "client" || id === "firm";
 }

@@ -5,7 +5,7 @@ import { useRef, useState } from "react";
 import { ExternalLink, ImageUp, RotateCcw } from "lucide-react";
 import { cx } from "@/components/ui";
 import type { Brand, LoginBackdrop } from "@/lib/brand";
-import { entrances, ownLook, resolveLook, type Entrance, type EntranceGroup, type EntranceLook } from "@/lib/entrances";
+import { doorOpen, entrances, ownLook, resolveLook, type Entrance, type EntranceGroup, type EntranceLook } from "@/lib/entrances";
 import { gpById } from "@/lib/gps";
 
 const field = "h-10 w-full rounded-[8px] border border-stone-300 bg-white px-3 text-[13px] text-ink-900 placeholder:text-stone-400 focus:border-ink-900 focus:outline-none";
@@ -84,7 +84,8 @@ const BACKDROPS: [LoginBackdrop, string][] = [
  * words; a door left alone inherits its group's default, and the defaults inherit the console sign-in.
  */
 export function EntrancesEditor({ d, set, selected, onSelect }: { d: Brand; set: (b: Brand) => void; selected: string; onSelect: (id: string) => void }) {
-  const list = entrances(d);
+  // a family-office tenant has only its team console and its client portal
+  const list = entrances(d).filter((e) => doorOpen(d, e.id));
   const door = list.find((e) => e.id === selected) ?? list[0];
   const own = ownLook(d, door.id);
   const look = resolveLook(d, door.id);

@@ -69,8 +69,7 @@ export type DirectThread = { id: string; memberIds: string[] };
 export type FileRef = { name: string; size: number; type: "pdf" | "xlsx" | "docx" | "csv" | "img" | "zip" };
 
 export type Attachment =
-  | ({ id: string; kind: "file" } & FileRef & { filedTo?: string })
-  | { id: string; kind: "folder"; name: string; files: (FileRef & { path: string })[]; filedTo?: string };
+  ({ id: string; kind: "file" } & FileRef & { filedTo?: string }) | { id: string; kind: "folder"; name: string; files: (FileRef & { path: string })[]; filedTo?: string };
 
 export type Message = {
   id: string;
@@ -212,7 +211,7 @@ export const clients: Client[] = [
   { id: "cascade", name: "Cascade Ridge Partners", short: "Cascade Ridge", color: "#3E5641", spaceIds: ["offering"] },
   { id: "altamira", name: "Altamira Holdings LLC", short: "Altamira Holdings", color: "#4A3B5C", spaceIds: ["corporate"] },
   { id: "northbridge", name: "Northbridge Fiduciary Partners", short: "Northbridge", color: "#173A2E", spaceIds: ["multi-family", "corporate"] },
-  { id: "halcyon", name: "Halcyon Corporate Services", short: "Halcyon", color: "#2B2F36", spaceIds: ["corporate", "multi-family"] },
+  { id: "halcyon", name: "Halcyon Family Office", short: "Halcyon", color: "#2B2F36", spaceIds: ["multi-family"] },
   { id: "mazal", name: "Mazal Group", short: "Mazal Group", color: "#6B3B2E", spaceIds: ["corporate"] },
   { id: "calloway", name: "Calloway Family Trust", short: "Calloway Family Trust", color: "#2F4A5C", spaceIds: ["fund"] },
 ];
@@ -234,7 +233,15 @@ export const channels: Channel[] = [
   // Fund Solution — Strlex
   { id: "f-strlex-general", spaceId: "fund", clientId: "strlex", name: "general", topic: "Strlex Capital × {tenant}", guestIds: [] },
   { id: "f-strlex-stx", spaceId: "fund", clientId: "strlex", name: "stx-anchor-fund", topic: "STX-Anchor Capital Formation Fund — administration", guestIds: ["laura"] },
-  { id: "f-strlex-fees", spaceId: "fund", clientId: "strlex", name: "fees", topic: "Management fee and expense allocation", private: true, memberIds: [ME, "luiza", "lucas", "emma"] },
+  {
+    id: "f-strlex-fees",
+    spaceId: "fund",
+    clientId: "strlex",
+    name: "fees",
+    topic: "Management fee and expense allocation",
+    private: true,
+    memberIds: [ME, "luiza", "lucas", "emma"],
+  },
   // Fund Solution — other GPs
   { id: "f-arbor-general", spaceId: "fund", clientId: "arbor", name: "general", topic: "Arbor Partners × {tenant}" },
   { id: "f-cord-general", spaceId: "fund", clientId: "cordillera", name: "general", topic: "Cordillera × {tenant}" },
@@ -245,10 +252,18 @@ export const channels: Channel[] = [
   { id: "m-general", spaceId: "multi-family", clientId: null, name: "general", topic: "Family Office team" },
   { id: "m-halv-general", spaceId: "multi-family", clientId: "halvorsen", name: "general", topic: "Halvorsen Family × {tenant}" },
   { id: "t-northbridge-general", spaceId: "multi-family", clientId: "northbridge", name: "general", topic: "Northbridge × {tenant} — platform and operations" },
-  { id: "t-halcyon-general", spaceId: "corporate", clientId: "halcyon", name: "general", topic: "Halcyon × {tenant} — platform and operations" },
+  { id: "t-halcyon-general", spaceId: "multi-family", clientId: "halcyon", name: "general", topic: "Halcyon × {tenant} — platform and operations" },
   { id: "c-mazal-general", spaceId: "corporate", clientId: "mazal", name: "general", topic: "Mazal Group × {tenant} — company formation" },
   { id: "f-calloway-general", spaceId: "fund", clientId: "calloway", name: "general", topic: "Calloway Family Trust × {tenant} — investor services" },
-  { id: "m-halv-succession", spaceId: "multi-family", clientId: "halvorsen", name: "succession", topic: "Trust restructuring", private: true, memberIds: [ME, "helena", "victoria"] },
+  {
+    id: "m-halv-succession",
+    spaceId: "multi-family",
+    clientId: "halvorsen",
+    name: "succession",
+    topic: "Trust restructuring",
+    private: true,
+    memberIds: [ME, "helena", "victoria"],
+  },
   { id: "m-val-general", spaceId: "multi-family", clientId: "valenca", name: "general", topic: "Valença Family × {tenant}" },
 
   // Banking
@@ -359,7 +374,13 @@ export const messages: Message[] = [
   },
   { id: "m-close-2", where: "f-close", authorId: "rafael", at: "2026-11-23T13:40:00Z", body: "STX-Anchor and Cordillera are mine. I’ll have bank recs by Dec 3." },
   { id: id(), where: "f-close", authorId: "luiza", at: "2026-11-23T13:44:00Z", body: "Perfect.", parentId: "m-close-2" },
-  { id: id(), where: "f-kyc", authorId: "carla", at: "2026-11-22T18:20:00Z", body: "Possible PEP match on a Cordillera subscriber — false positive in my view, date of birth differs. Need a second reviewer." },
+  {
+    id: id(),
+    where: "f-kyc",
+    authorId: "carla",
+    at: "2026-11-22T18:20:00Z",
+    body: "Possible PEP match on a Cordillera subscriber — false positive in my view, date of birth differs. Need a second reviewer.",
+  },
   { id: id(), where: "f-general", authorId: "juliana", at: "2026-11-24T11:10:00Z", body: "Arbor asked for a call on their second close timing. Setting it for next week." },
 
   // Strlex general
@@ -370,7 +391,14 @@ export const messages: Message[] = [
     at: "2026-11-10T14:00:00Z",
     body: "Welcome to your {tenant} workspace, Lucas and Emma. This is where we’ll share notices, drafts and anything that needs your sign-off.",
   },
-  { id: id(), where: "f-strlex-general", authorId: "lucas", at: "2026-11-10T14:22:00Z", body: "Thanks Luiza — much better than our email chains.", reactions: [{ emoji: "👍", by: ["luiza", ME] }] },
+  {
+    id: id(),
+    where: "f-strlex-general",
+    authorId: "lucas",
+    at: "2026-11-10T14:22:00Z",
+    body: "Thanks Luiza — much better than our email chains.",
+    reactions: [{ emoji: "👍", by: ["luiza", ME] }],
+  },
   {
     id: id(),
     where: "f-strlex-general",
@@ -441,35 +469,125 @@ export const messages: Message[] = [
     meet: { code: "kpr-vxdm-qwe", title: "Capital call #3 — allocation review", when: "2026-11-25T15:00:00Z" },
   },
 
-  { id: id(), where: "f-strlex-fees", authorId: "emma", at: "2026-11-19T17:00:00Z", body: "Can you confirm the Q4 management fee offset for transaction fees received in October?" },
-  { id: id(), where: "f-strlex-fees", authorId: "rafael", at: "2026-11-19T18:30:00Z", body: "Yes — 80% offset per section 8.3, $42,500 against the Q4 fee. Detail in the attached." , attachments: [{ id: "x8", kind: "file", name: "Q4 fee offset.xlsx", size: 41_000, type: "xlsx" }] },
+  {
+    id: id(),
+    where: "f-strlex-fees",
+    authorId: "emma",
+    at: "2026-11-19T17:00:00Z",
+    body: "Can you confirm the Q4 management fee offset for transaction fees received in October?",
+  },
+  {
+    id: id(),
+    where: "f-strlex-fees",
+    authorId: "rafael",
+    at: "2026-11-19T18:30:00Z",
+    body: "Yes — 80% offset per section 8.3, $42,500 against the Q4 fee. Detail in the attached.",
+    attachments: [{ id: "x8", kind: "file", name: "Q4 fee offset.xlsx", size: 41_000, type: "xlsx" }],
+  },
 
   // Cordillera
-  { id: id(), where: "f-cord-infra", authorId: "marcus", at: "2026-11-21T13:20:00Z", body: "Owen from Blake Morrow will need the FY2026 capital account statements by January 10." },
-  { id: id(), where: "f-cord-infra", authorId: "owen", at: "2026-11-21T14:00:00Z", body: "Thank you. A PBC list is attached.", attachments: [{ id: "x9", kind: "file", ...pdf("FY2026 PBC list — Cordillera Infrastructure I.pdf", 220_000) }] },
+  {
+    id: id(),
+    where: "f-cord-infra",
+    authorId: "marcus",
+    at: "2026-11-21T13:20:00Z",
+    body: "Owen from Blake Morrow will need the FY2026 capital account statements by January 10.",
+  },
+  {
+    id: id(),
+    where: "f-cord-infra",
+    authorId: "owen",
+    at: "2026-11-21T14:00:00Z",
+    body: "Thank you. A PBC list is attached.",
+    attachments: [{ id: "x9", kind: "file", ...pdf("FY2026 PBC list — Cordillera Infrastructure I.pdf", 220_000) }],
+  },
   { id: id(), where: "f-cord-infra", authorId: "rafael", at: "2026-11-21T15:05:00Z", body: "Noted. We’ll deliver the statements by January 8." },
-  { id: id(), where: "f-cord-general", authorId: "sofia", at: "2026-11-24T10:45:00Z", body: "Two investors asked for updated wire instructions. Can {tenant} send them through the portal?" },
+  {
+    id: id(),
+    where: "f-cord-general",
+    authorId: "sofia",
+    at: "2026-11-24T10:45:00Z",
+    body: "Two investors asked for updated wire instructions. Can {tenant} send them through the portal?",
+  },
 
-  { id: id(), where: "f-arbor-general", authorId: "james", at: "2026-11-20T12:00:00Z", body: "Second close is moving to January 15. Updated timeline attached.", attachments: [{ id: "x10", kind: "file", ...pdf("Arbor Fund II — closing timeline.pdf", 150_000) }] },
+  {
+    id: id(),
+    where: "f-arbor-general",
+    authorId: "james",
+    at: "2026-11-20T12:00:00Z",
+    body: "Second close is moving to January 15. Updated timeline attached.",
+    attachments: [{ id: "x10", kind: "file", ...pdf("Arbor Fund II — closing timeline.pdf", 150_000) }],
+  },
   { id: id(), where: "f-atl-general", authorId: "ana", at: "2026-11-19T19:30:00Z", body: "Obrigada pelo relatório do Q3 — all clear from our side." },
 
   // other spaces
   { id: id(), where: "m-halv-general", authorId: "victoria", at: "2026-11-22T16:00:00Z", body: "Please add the new Delaware holding company to the consolidated report." },
-  { id: id(), where: "t-northbridge-general", authorId: "helena", at: "2026-11-19T15:00:00Z", body: "Eleanor — the Valença family portal is live under your brand. Pedro has access to the consolidated view." },
+  {
+    id: id(),
+    where: "t-northbridge-general",
+    authorId: "helena",
+    at: "2026-11-19T15:00:00Z",
+    body: "Eleanor — the Valença family portal is live under your brand. Pedro has access to the consolidated view.",
+  },
   { id: id(), where: "t-northbridge-general", authorId: "eleanor", at: "2026-11-19T16:20:00Z", body: "Perfect. We will onboard two more families in December." },
-  { id: id(), where: "c-mazal-general", authorId: "eduardo", at: "2026-11-21T14:00:00Z", body: "Welcome, Ana. Your application for Mazal Empreendimentos SPE Ltda. is in identity review — we will message you here if we need anything." },
+  {
+    id: id(),
+    where: "c-mazal-general",
+    authorId: "eduardo",
+    at: "2026-11-21T14:00:00Z",
+    body: "Welcome, Ana. Your application for Mazal Empreendimentos SPE Ltda. is in identity review — we will message you here if we need anything.",
+  },
   { id: id(), where: "c-mazal-general", authorId: "anamazal", at: "2026-11-21T15:10:00Z", body: "Thank you. The second director's passport copy is uploaded." },
-  { id: id(), where: "f-calloway-general", authorId: "juliana", at: "2026-11-20T13:00:00Z", body: "Good afternoon, Mrs. Calloway. Your Q3 capital account statement for Atlântico Venture II is now in Documents." },
-  { id: id(), where: "f-calloway-general", authorId: "margaret", at: "2026-11-20T16:40:00Z", body: "Thank you, Juliana. Could you confirm the wire date for the next capital call?" },
-  { id: id(), where: "m-halv-succession", authorId: "helena", at: "2026-11-23T15:00:00Z", body: "Draft trust deed from counsel is attached for your review.", attachments: [{ id: "x11", kind: "file", ...pdf("Halvorsen Trust — restated deed — draft.pdf", 920_000) }] },
+  {
+    id: id(),
+    where: "f-calloway-general",
+    authorId: "juliana",
+    at: "2026-11-20T13:00:00Z",
+    body: "Good afternoon, Mrs. Calloway. Your Q3 capital account statement for Atlântico Venture II is now in Documents.",
+  },
+  {
+    id: id(),
+    where: "f-calloway-general",
+    authorId: "margaret",
+    at: "2026-11-20T16:40:00Z",
+    body: "Thank you, Juliana. Could you confirm the wire date for the next capital call?",
+  },
+  {
+    id: id(),
+    where: "m-halv-succession",
+    authorId: "helena",
+    at: "2026-11-23T15:00:00Z",
+    body: "Draft trust deed from counsel is attached for your review.",
+    attachments: [{ id: "x11", kind: "file", ...pdf("Halvorsen Trust — restated deed — draft.pdf", 920_000) }],
+  },
   { id: id(), where: "m-val-general", authorId: "pedro", at: "2026-11-18T13:00:00Z", body: "Quarterly family meeting confirmed for December 9." },
-  { id: id(), where: "b-payments", authorId: "noah", at: "2026-11-24T13:50:00Z", body: "Two wires over $250k awaiting second approval: Strlex distribution and Porto Real intercompany transfer." },
+  {
+    id: id(),
+    where: "b-payments",
+    authorId: "noah",
+    at: "2026-11-24T13:50:00Z",
+    body: "Two wires over $250k awaiting second approval: Strlex distribution and Porto Real intercompany transfer.",
+  },
   { id: id(), where: "b-strlex", authorId: "emma", at: "2026-11-20T14:00:00Z", body: "Please move $1.5M from operating into the fund subscription account on Monday." },
   { id: id(), where: "b-porto", authorId: "kenji", at: "2026-11-21T09:30:00Z", body: "Daily cash report looks good. Can we add the EUR account?" },
-  { id: id(), where: "c-ledger", authorId: "aisha", at: "2026-11-22T12:00:00Z", body: "Smart contract audit report is in. Ready for the transfer agent review.", attachments: [{ id: "x12", kind: "file", ...pdf("Ledgerline Notes — smart contract audit.pdf", 2_400_000) }] },
+  {
+    id: id(),
+    where: "c-ledger",
+    authorId: "aisha",
+    at: "2026-11-22T12:00:00Z",
+    body: "Smart contract audit report is in. Ready for the transfer agent review.",
+    attachments: [{ id: "x12", kind: "file", ...pdf("Ledgerline Notes — smart contract audit.pdf", 2_400_000) }],
+  },
   { id: id(), where: "o-cascade", authorId: "tom", at: "2026-11-23T17:30:00Z", body: "PPM v3 uploaded to the data room. Broker-dealer comments addressed." },
   { id: id(), where: "k-filings", authorId: "bianca", at: "2026-11-24T12:00:00Z", body: "Cayman annual returns due January 31 for 14 entities. Delaware franchise tax March 1." },
-  { id: id(), where: "k-altamira", authorId: "isabel", at: "2026-11-20T15:00:00Z", body: "Board resolution for the new subsidiary signed. Uploading now.", attachments: [{ id: "x13", kind: "file", ...pdf("Altamira — Board resolution — new subsidiary.pdf", 310_000), filedTo: "Corporate documents" }] },
+  {
+    id: id(),
+    where: "k-altamira",
+    authorId: "isabel",
+    at: "2026-11-20T15:00:00Z",
+    body: "Board resolution for the new subsidiary signed. Uploading now.",
+    attachments: [{ id: "x13", kind: "file", ...pdf("Altamira — Board resolution — new subsidiary.pdf", 310_000), filedTo: "Corporate documents" }],
+  },
 
   // DMs
   { id: id(), where: "dm-luiza", authorId: "luiza", at: "2026-11-24T13:20:00Z", body: "Strlex call #3 is with Lucas. I set up a Meet for tomorrow at 10." },
