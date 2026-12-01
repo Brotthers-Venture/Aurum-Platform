@@ -42,7 +42,7 @@ export function entrances(b: Pick<Brand, "legalName" | "name" | "login">): Entra
       name: "Console sign-in",
       who: `${b.name}’s own team`,
       path: "/login",
-      to: "/admin",
+      to: "/admin/pmo",
       defaults: { eyebrow: b.login.eyebrow, headline: b.login.headline, text: b.login.text },
     },
     {

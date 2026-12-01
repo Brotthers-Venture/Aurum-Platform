@@ -59,7 +59,7 @@ export default function VerifyPage() {
     setBusy(true);
     const isStaff = email.endsWith("@aurumasset.us");
     const gp = gpForEmail(email);
-    setTimeout(() => router.push(isStaff ? "/admin" : gp ? `/gp/${gp.id}` : "/portal"), 400);
+    setTimeout(() => router.push(isStaff ? "/admin/pmo" : gp ? `/gp/${gp.id}` : "/portal"), 400);
   }
 
   const complete = code.every((d) => d !== "");

@@ -7,7 +7,24 @@ import { cx } from "@/components/ui";
 import { usePreviewRole } from "@/components/admin/PreviewRole";
 import { loadChat, type ChatState } from "@/lib/chat-store";
 import { personName, type ChatMessage } from "@/lib/chat";
-import { COMPLIANCE_OFFICER, KIND_LABEL, currentStep, daysTo, decidable, desk, releasable, useDesk, type DeskItem, type DeskKind, type RecordEntry, type Step } from "@/lib/desk";
+import {
+  KIND_LABEL,
+  currentStep,
+  daysTo,
+  decidable,
+  desk,
+  releasable,
+  useDesk,
+  withCompliance,
+  type DeskItem,
+  type DeskKind,
+  type DeskState,
+  type RecordEntry,
+  type Step,
+} from "@/lib/desk";
+import { auditLog, type AuditEvent } from "@/lib/access";
+import { localAudit } from "@/lib/audit-local";
+import { supabaseBrowser } from "@/lib/supabase/client";
 import { ActionButton, Card, GhostButton, Kpi, Pill, fmtDate, fmtShort, th, td } from "./kit";
 import { ScreeningCases, useCases } from "./ScreeningCases";
 
@@ -81,10 +98,10 @@ type Show = "compliance" | "elsewhere" | "decided";
 
 export function Approvals({ color, flash, initialId }: { color: string; flash: (t: string) => void; initialId?: string }) {
   const s = useDesk();
-  const me = usePreviewRole().user.name;
+  const preview = usePreviewRole().user.name;
+  const me = s.me?.name ?? preview;
   const [show, setShow] = useState<Show>("compliance");
   const [openId, setOpenId] = useState<string | null>(initialId ?? null);
-  const withCompliance = (i: DeskItem) => i.status === "open" && currentStep(i)?.owner === COMPLIANCE_OFFICER;
   const lists: Record<Show, DeskItem[]> = {
     compliance: s.items.filter(withCompliance),
     elsewhere: s.items.filter((i) => i.status === "open" && !withCompliance(i)),
@@ -113,6 +130,7 @@ export function Approvals({ color, flash, initialId }: { color: string; flash: (
           ]}
         />
         <p className="text-[12px] text-stone-500">Nothing reaches an investor or a registry until it is released or approved here.</p>
+        <ModeNote s={s} />
       </div>
       <Card>
         <table className="w-full text-[12.5px]">
@@ -188,17 +206,19 @@ export function Approvals({ color, flash, initialId }: { color: string; flash: (
           <ScreeningCases flash={flash} />
         </div>
       )}
-      <div className="flex justify-end">
-        <button
-          onClick={() => {
-            desk.reset();
-            flash("Sample queue restored");
-          }}
-          className="text-[11.5px] text-stone-400 hover:text-ink-900"
-        >
-          Restore the sample queue
-        </button>
-      </div>
+      {(s.mode !== "live" || s.me?.role === "staff_admin") && (
+        <div className="flex justify-end">
+          <button
+            onClick={async () => {
+              const err = await desk.reset();
+              flash(err ?? (s.mode === "live" ? "Sample queue loaded into the database" : "Sample queue restored"));
+            }}
+            className="text-[11.5px] text-stone-400 hover:text-ink-900"
+          >
+            {s.mode === "live" ? "Load the sample queue into the database" : "Restore the sample queue"}
+          </button>
+        </div>
+      )}
     </div>
   );
 }
@@ -292,10 +312,9 @@ function Detail({ item: i, me, color, flash }: { item: DeskItem; me: string; col
               <ActionButton
                 color="#9A4422"
                 disabled={!reason.trim()}
-                onClick={() => {
-                  if (asking === "deny") desk.decide(i.id, me, false, reason.trim());
-                  else desk.returnItem(i.id, me, reason.trim());
-                  flash(asking === "deny" ? `${i.title} denied` : `${i.title} returned to ${i.steps[0].owner}`);
+                onClick={async () => {
+                  const err = asking === "deny" ? await desk.decide(i.id, me, false, reason.trim()) : await desk.returnItem(i.id, me, reason.trim());
+                  flash(err ?? (asking === "deny" ? `${i.title} denied` : `${i.title} returned to ${i.steps[0].owner}`));
                 }}
               >
                 {asking === "deny" ? "Deny" : "Return"}
@@ -315,9 +334,9 @@ function Detail({ item: i, me, color, flash }: { item: DeskItem; me: string; col
                 <>
                   <ActionButton
                     color={color}
-                    onClick={() => {
-                      desk.release(i.id, me);
-                      flash(`${i.title} released and filed in Records`);
+                    onClick={async () => {
+                      const err = await desk.release(i.id, me);
+                      flash(err ?? `${i.title} released and filed in Records`);
                     }}
                   >
                     Release
@@ -328,9 +347,9 @@ function Detail({ item: i, me, color, flash }: { item: DeskItem; me: string; col
                 <>
                   <ActionButton
                     color={color}
-                    onClick={() => {
-                      desk.decide(i.id, me, true);
-                      flash(`${i.title} approved and filed in Records`);
+                    onClick={async () => {
+                      const err = await desk.decide(i.id, me, true);
+                      flash(err ?? `${i.title} approved and filed in Records`);
                     }}
                   >
                     Approve
@@ -566,9 +585,10 @@ export function Communications({ flash }: { flash: (t: string) => void }) {
                   </div>
                 </div>
                 <GhostButton
-                  onClick={() => {
-                    desk.toggleHold(open.id);
-                    flash(desk_.holds.includes(open.id) ? "Legal hold lifted" : "Legal hold placed");
+                  onClick={async () => {
+                    const was = desk_.holds.includes(open.id);
+                    const err = await desk.toggleHold(open.id);
+                    flash(err ?? (was ? "Legal hold lifted" : "Legal hold placed"));
                   }}
                 >
                   <Lock size={13} /> {desk_.holds.includes(open.id) ? "Lift hold" : "Legal hold"}
@@ -611,6 +631,113 @@ export function Communications({ flash }: { flash: (t: string) => void }) {
           )}
         </Card>
       </div>
+    </div>
+  );
+}
+
+/** Where this queue lives: the shared database, or this browser (demo). */
+export function ModeNote({ s }: { s: DeskState }) {
+  if (s.mode === "connecting") return null;
+  return s.mode === "live" ? (
+    <span className="ml-auto text-[11.5px] text-stone-500">
+      Shared database · signed in as <span className="font-semibold text-ink-900">{s.me?.name}</span>
+    </span>
+  ) : (
+    <span className="ml-auto text-[11.5px] text-stone-400" title={s.reason}>
+      Demo data in this browser{s.reason ? ` · ${s.reason}` : ""}
+    </span>
+  );
+}
+
+/* ───────────────────────── audit log ───────────────────────── */
+
+type AuditRow = { id: number; at: string; action: string; object_type: string; object_id: string | null; detail: Record<string, unknown> | null; user_id: string | null };
+
+/** Who did what. Append-only: nothing here can be edited or deleted. */
+export function AuditLog() {
+  const s = useDesk();
+  const [rows, setRows] = useState<AuditEvent[] | null>(null);
+  useEffect(() => {
+    if (s.mode === "connecting") return;
+    if (s.mode === "live") {
+      const sb = supabaseBrowser()!;
+      void sb
+        .from("audit_log")
+        .select("*")
+        .order("id", { ascending: false })
+        .limit(500)
+        .then(async ({ data }) => {
+          const list = (data ?? []) as AuditRow[];
+          const ids = [...new Set(list.map((r) => r.user_id).filter(Boolean))] as string[];
+          const { data: people } = ids.length ? await sb.from("profiles").select("user_id, full_name").in("user_id", ids) : { data: [] };
+          const name = new Map((people ?? []).map((p) => [p.user_id as string, p.full_name as string]));
+          const title = new Map(s.items.map((i) => [i.id, `${KIND_LABEL[i.kind]} · ${i.title} · ${i.subject}`]));
+          setRows(
+            list.map((r) => ({
+              at: r.at.slice(0, 19),
+              user: (r.user_id && name.get(r.user_id)) || "Someone without a profile",
+              action: r.action,
+              object: (r.object_id && title.get(r.object_id)) || [r.object_type, r.object_id].filter(Boolean).join(" "),
+              ip: "",
+            })),
+          );
+        });
+    } else {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- this browser's entries join the sample log
+      setRows([...localAudit()].reverse().concat(auditLog));
+    }
+  }, [s.mode, s.items]);
+  const [q, setQ] = useState("");
+  const list = (rows ?? []).filter((e) => !q || `${e.user} ${e.action} ${e.object}`.toLowerCase().includes(q.toLowerCase()));
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative">
+          <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-stone-400" />
+          <input
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Search people, actions, records"
+            className="h-9 w-[280px] rounded-[8px] border border-stone-200 bg-white pl-8 pr-2 text-[12.5px] focus:border-ink-900 focus:outline-none"
+          />
+        </div>
+        <span className="text-[12px] text-stone-500">{list.length} entries · append-only</span>
+        <ModeNote s={s} />
+        <GhostButton onClick={() => download("audit-log.csv", [["When", "Who", "Action", "Record", "IP"], ...list.map((e) => [e.at, e.user, e.action, e.object, e.ip])])}>
+          <Download size={13} /> Export
+        </GhostButton>
+      </div>
+      <Card>
+        <table className="w-full text-[12.5px]">
+          <thead>
+            <tr className="border-b border-stone-200">
+              {["When", "Who", "Action", "Record", "IP"].map((h) => (
+                <th key={h} className={th}>
+                  {h}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {list.map((e, i) => (
+              <tr key={i} className="border-b border-stone-100 last:border-0">
+                <td className={cx(td, "num whitespace-nowrap text-stone-600")}>{e.at.replace("T", " ").slice(0, 16)}</td>
+                <td className={cx(td, "font-medium text-ink-900")}>{e.user}</td>
+                <td className={cx(td, "text-stone-600")}>{e.action}</td>
+                <td className={cx(td, "text-stone-600")}>{e.object}</td>
+                <td className={cx(td, "num text-[11.5px] text-stone-500")}>{e.ip}</td>
+              </tr>
+            ))}
+            {rows && !list.length && (
+              <tr>
+                <td colSpan={5} className="px-5 py-10 text-center text-stone-500">
+                  No entries.
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </Card>
     </div>
   );
 }

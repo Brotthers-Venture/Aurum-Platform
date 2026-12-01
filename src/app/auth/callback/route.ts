@@ -5,9 +5,9 @@ import { supabaseServer } from "@/lib/supabase/server";
 export async function GET(request: NextRequest) {
   const url = new URL(request.url);
   const code = url.searchParams.get("code");
-  const next = url.searchParams.get("next") ?? "/admin";
+  const next = url.searchParams.get("next") ?? "/admin/pmo";
   // only paths on this site, never another address
-  const safe = next.startsWith("/") && !next.startsWith("//") ? next : "/admin";
+  const safe = next.startsWith("/") && !next.startsWith("//") ? next : "/admin/pmo";
   const sb = await supabaseServer();
   if (sb && code) {
     const { error } = await sb.auth.exchangeCodeForSession(code);

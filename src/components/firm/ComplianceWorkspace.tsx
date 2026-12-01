@@ -4,15 +4,16 @@ import { useEffect, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { cx } from "@/components/ui";
 import { FIRM } from "@/lib/firm-colors";
-import { NO_SAVED_DATES, calendarDates, deadlines as seedDeadlines, isOverdueDeadline, readSavedDates, writeSavedDates, type Deadline, type SavedDates } from "@/lib/compliance";
+import { deadlines as seedDeadlines, isOverdueDeadline, type Deadline } from "@/lib/compliance";
+import { addDate, fileDate, loadDates, loadSampleDates, removeDate, type CalendarDate } from "@/lib/dates-store";
 import { kycRefreshes, KYC_REFRESH_DAYS } from "@/lib/screening";
-import { Approvals, Communications, Records } from "./ComplianceDesk";
+import { Approvals, AuditLog, Communications, Records } from "./ComplianceDesk";
 import { openCount, useDesk } from "@/lib/desk";
 import { MEMBERS } from "@/lib/parties";
 import { ActionButton, Card, GhostButton, Kpi, ModuleHeader, ModuleTabs, Pill, Toast, daysUntil, field, fieldLabel, useTab, useToast } from "./kit";
 
 const C = FIRM.compliance;
-export type ComplianceTab = "approvals" | "records" | "communications" | "calendar";
+export type ComplianceTab = "approvals" | "records" | "communications" | "calendar" | "audit";
 
 const RECURRENCE = ["One-off", "Monthly", "Quarterly", "Annual"];
 
@@ -21,8 +22,7 @@ export function ComplianceWorkspace({ tab: initial, startNew = false }: { tab: C
   const [toast, flash] = useToast();
   const deskState = useDesk();
   // KYC that lapses within 30 days goes on the calendar as a refresh, owned by the relationship manager.
-  const base: Deadline[] = [
-    ...seedDeadlines,
+  const kyc: Deadline[] = [
     ...kycRefreshes().map((k) => ({
       id: `kyc-${k.investorId}`,
       title: `KYC refresh — ${k.name}`,
@@ -34,23 +34,31 @@ export function ComplianceWorkspace({ tab: initial, startNew = false }: { tab: C
       recurrence: `Starts ${KYC_REFRESH_DAYS} days before expiry`,
     })),
   ];
-  const [saved, setSaved] = useState<SavedDates>(NO_SAVED_DATES);
+  // The calendar: the shared database when signed in to it, otherwise sample dates plus what was added in this browser.
+  const live = deskState.mode === "live";
+  const [dates, setDates] = useState<CalendarDate[]>(seedDeadlines);
+  const [version, setVersion] = useState(0);
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- the browser copy replaces the empty state after hydration
-    setSaved(readSavedDates());
-  }, []);
-  const update = (s: SavedDates) => {
-    setSaved(s);
-    writeSavedDates(s);
+    if (deskState.mode === "connecting") return;
+    let on = true;
+    void loadDates(live, deskState.me?.userId).then((d) => on && setDates(d));
+    return () => {
+      on = false;
+    };
+  }, [live, deskState.mode, deskState.me?.userId, version]);
+  const run = async (p: Promise<string | null>, ok: string) => {
+    const err = await p;
+    flash(err ?? ok);
+    setVersion((v) => v + 1);
   };
-  const deadlines = calendarDates(base, saved);
+  const deadlines: CalendarDate[] = [...dates, ...kyc];
   const [adding, setAdding] = useState(startNew);
 
   const open = deadlines.filter((d) => d.status !== "Filed");
   const months = [...new Set(deadlines.map((d) => d.due.slice(0, 7)))].sort();
   const monthLabel = (m: string) => new Date(`${m}-15T12:00:00Z`).toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
   const shownStatus = (d: Deadline) => (isOverdueDeadline(d) ? "Overdue" : d.status);
-  const isMine = (id: string) => saved.added.some((d) => d.id === id);
+  const isMine = (id: string) => dates.some((d) => d.id === id && d.mine);
 
   return (
     <>
@@ -64,6 +72,7 @@ export function ComplianceWorkspace({ tab: initial, startNew = false }: { tab: C
           { id: "records", label: "Records" },
           { id: "communications", label: "Communications" },
           { id: "calendar", label: "Calendar", count: open.length },
+          { id: "audit", label: "Audit log" },
         ]}
       />
       <Toast text={toast} />
@@ -71,6 +80,7 @@ export function ComplianceWorkspace({ tab: initial, startNew = false }: { tab: C
         {tab === "approvals" && <Approvals color={C} flash={flash} />}
         {tab === "records" && <Records />}
         {tab === "communications" && <Communications flash={flash} />}
+        {tab === "audit" && <AuditLog />}
         {tab === "calendar" && (
           <>
             <div className="grid grid-cols-4 gap-4">
@@ -84,9 +94,11 @@ export function ComplianceWorkspace({ tab: initial, startNew = false }: { tab: C
               <NewDate
                 onCancel={() => setAdding(false)}
                 onAdd={(d) => {
-                  update({ ...saved, added: [...saved.added, d] });
                   setAdding(false);
-                  flash(`${d.title} added for ${new Date(`${d.due}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })}`);
+                  void run(
+                    addDate(live, d),
+                    `${d.title} added for ${new Date(`${d.due}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })}`,
+                  );
                 }}
               />
             ) : (
@@ -123,21 +135,11 @@ export function ComplianceWorkspace({ tab: initial, startNew = false }: { tab: C
                             {s !== "Filed" && daysUntil(d.due) >= 0 && <span className="text-[12px] text-stone-500">in {daysUntil(d.due)} days</span>}
                             <Pill tone={s === "Overdue" ? "bad" : s === "Filed" ? "good" : s === "In progress" ? "gold" : "neutral"}>{s}</Pill>
                             {s !== "Filed" && (
-                              <GhostButton
-                                onClick={() => {
-                                  update({ ...saved, filed: [...saved.filed, d.id] });
-                                  flash(`${d.title} marked as filed`);
-                                }}
-                              >
-                                Mark filed
-                              </GhostButton>
+                              <GhostButton onClick={() => void run(fileDate(live, d.id, deskState.me?.userId), `${d.title} marked as filed`)}>Mark filed</GhostButton>
                             )}
                             {isMine(d.id) && (
                               <button
-                                onClick={() => {
-                                  update({ ...saved, added: saved.added.filter((x) => x.id !== d.id) });
-                                  flash(`${d.title} removed`);
-                                }}
+                                onClick={() => void run(removeDate(live, d.id), `${d.title} removed`)}
                                 aria-label={`Remove ${d.title}`}
                                 className="flex h-8 w-8 items-center justify-center rounded-[8px] text-stone-400 hover:bg-stone-100 hover:text-ink-900"
                               >
@@ -151,9 +153,18 @@ export function ComplianceWorkspace({ tab: initial, startNew = false }: { tab: C
                 </Card>
               </div>
             ))}
-            <p className="text-[11.5px] text-stone-500">
-              The dates that came with the platform are samples; confirm real ones with counsel. Dates you add are kept in this browser until the database is connected.
-            </p>
+            <div className="flex items-center gap-3">
+              <p className="text-[11.5px] text-stone-500">
+                {live
+                  ? "Shared with the team. Dates are never deleted: a removed date is kept in the database, off the calendar."
+                  : "The dates that came with the platform are samples; confirm real ones with counsel. Dates you add are kept in this browser until you sign in to the database."}
+              </p>
+              {live && deskState.me?.role === "staff_admin" && (
+                <button onClick={() => void run(loadSampleDates(), "Sample dates loaded")} className="ml-auto shrink-0 text-[11.5px] text-stone-400 hover:text-ink-900">
+                  Load the sample dates
+                </button>
+              )}
+            </div>
           </>
         )}
       </div>

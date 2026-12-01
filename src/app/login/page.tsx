@@ -46,7 +46,7 @@ export default function LoginPage() {
       <AuthShell>
         <DoorHeader name="Team console" onBack={() => setTeam(false)} />
         <h2 className="font-serif text-[26px] leading-tight text-ink-900">Sign in</h2>
-        <EmailLinkForm next="/admin" />
+        <EmailLinkForm next="/admin/pmo" />
       </AuthShell>
     );
 

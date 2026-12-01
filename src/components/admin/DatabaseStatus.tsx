@@ -5,7 +5,7 @@ import { Card, ModuleHeader, Pill } from "@/components/firm/kit";
 import { SUPABASE_URL, supabaseConfigured } from "@/lib/supabase/config";
 import { supabaseBrowser } from "@/lib/supabase/client";
 
-type Status = { state: "checking" } | { state: "ok"; tables: number; policies: number; setup: string } | { state: "error"; message: string };
+type Status = { state: "checking" } | { state: "ok"; tables: number; policies: number; setup: string; compliance_desk?: boolean } | { state: "error"; message: string };
 
 /** Whether the platform is connected to its database, and whether the setup script has been run. */
 export function DatabaseStatus() {
@@ -25,7 +25,7 @@ export function DatabaseStatus() {
               ? "Can't reach the database at this address. Check the project URL in the hosting settings."
               : error.message,
         });
-      else setStatus({ state: "ok", ...(data as { tables: number; policies: number; setup: string }) });
+      else setStatus({ state: "ok", ...(data as { tables: number; policies: number; setup: string; compliance_desk?: boolean }) });
     });
     sb.auth.getUser().then(({ data }) => setWho(data.user?.email ?? null));
   }, []);
@@ -51,6 +51,17 @@ export function DatabaseStatus() {
       tone: !supabaseConfigured ? "neutral" : status.state === "ok" ? "good" : status.state === "checking" ? "neutral" : "bad",
     },
     { label: "Schema version", value: status.state === "ok" ? status.setup : "—" },
+    {
+      label: "Compliance desk",
+      value:
+        status.state !== "ok"
+          ? "—"
+          : status.compliance_desk
+            ? "Approvals, records, calendar and holds are shared"
+            : "Run the 1 December update (compliance desk) in the SQL Editor",
+      pill: status.state !== "ok" ? undefined : status.compliance_desk ? "Ready" : "Not run",
+      tone: status.state !== "ok" ? undefined : status.compliance_desk ? "good" : "warn",
+    },
     { label: "Signed in as", value: !supabaseConfigured ? "Preview (no real sign-in)" : (who ?? "Not signed in") },
   ];
 

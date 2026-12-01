@@ -8,7 +8,8 @@ import { openTasks, isWaiting, type Plan } from "@/lib/plans";
 import { postToChat } from "@/lib/chat-store";
 import { KIND_LABEL, currentStep, daysTo, desk, useDesk, type DeskItem } from "@/lib/desk";
 import { StepChain } from "./ComplianceDesk";
-import { calendarDates, deadlines as sampleDates, type Deadline } from "@/lib/compliance";
+import { deadlines as sampleDates, type Deadline } from "@/lib/compliance";
+import { loadDates } from "@/lib/dates-store";
 import { fmtShort } from "./kit";
 
 /**
@@ -49,11 +50,21 @@ export function MyWork({
   flash: (t: string) => void;
 }) {
   const d = useDesk();
+  // Signed in to the shared database: you are who your profile says; your role decides which steps are yours.
+  const self = d.me?.name ?? me;
+  const roleOwns = (i: DeskItem, step: string) =>
+    !!d.me &&
+    ((step === "gp" && d.me.role === "gp_signatory" && d.me.org === i.clientOrg) ||
+      ((step === "release" || step === "decision") && ["staff_admin", "staff_compliance"].includes(d.me.role)));
   const [dates, setDates] = useState<Deadline[]>(sampleDates);
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- dates the team added live in this browser
-    setDates(calendarDates());
-  }, []);
+    if (d.mode === "connecting") return;
+    let on = true;
+    void loadDates(d.mode === "live", d.me?.userId).then((x) => on && setDates(x));
+    return () => {
+      on = false;
+    };
+  }, [d.mode, d.me?.userId]);
   const all: Work[] = [];
 
   // Compliance calendar dates with an owner: filings, regulatory deadlines, and dates the team added.
@@ -103,7 +114,7 @@ export function MyWork({
       where: i.client && i.client !== i.subject ? `${i.subject} · ${i.client}` : i.subject,
       due: i.due,
       days: daysTo(i.due),
-      owner: cur.owner,
+      owner: roleOwns(i, cur.id) ? self : cur.owner,
       waiting: [...new Set(i.steps.slice(k + 1).map((s) => s.owner))],
       steps: i.steps,
       act:
@@ -111,9 +122,9 @@ export function MyWork({
           ? { label: STEP_ACTION[cur.id], href: "/admin/compliance?tab=approvals" }
           : {
               label: STEP_ACTION[cur.id] ?? "Done",
-              run: () => {
-                desk.complete(i.id, cur.owner);
-                flash(`${i.title}: ${cur.label.toLowerCase()} done — now with ${i.steps[k + 1]?.owner ?? "Compliance"}`);
+              run: async () => {
+                const err = await desk.complete(i.id, d.me?.name ?? cur.owner);
+                flash(err ?? `${i.title}: ${cur.label.toLowerCase()} done — now with ${i.steps[k + 1]?.owner ?? "Compliance"}`);
               },
             },
     };
@@ -125,7 +136,8 @@ export function MyWork({
   }
 
   const people = [...new Set([...all, ...waitingOnOthers].map((w) => w.owner))].sort();
-  const [who, setWho] = useState(people.includes(me) || external ? me : "all");
+  const [picked, setWho] = useState<string | null>(null);
+  const who = picked ?? (people.includes(self) || external || d.me ? self : "all");
   const mine = (w: Work) => who === "all" || w.owner === who;
   const list = all.filter(mine).sort((a, b) => (a.due ?? "9999").localeCompare(b.due ?? "9999"));
   const urgent = list.filter((w) => (w.days !== null && w.days < 0) || (w.waiting.length > 0 && w.days !== null && w.days <= 3));

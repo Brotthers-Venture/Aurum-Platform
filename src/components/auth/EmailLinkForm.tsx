@@ -23,7 +23,7 @@ export function EmailLinkForm({ next }: { next: string; variant?: "brand" | "aur
   const router = useRouter();
   // a fresh request, so the server sees the new session cookie
   const go = (to: string) => {
-    router.push(to.startsWith("/") ? to : "/admin");
+    router.push(to.startsWith("/") ? to : "/admin/pmo");
     router.refresh();
   };
 

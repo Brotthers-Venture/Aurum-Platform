@@ -15,9 +15,12 @@ import { capitalCalls, distributions, fundById, onboarding } from "@/lib/data";
 import { formations } from "@/lib/formation";
 import { gps } from "@/lib/gps";
 import { PERIOD } from "@/lib/nav-admin";
+import { recordAudit } from "@/lib/audit-local";
+import { supabaseBrowser } from "@/lib/supabase/client";
+import { liveSession, type LiveProfile } from "@/lib/live";
 
 export type DeskKind = "onboarding" | "formation" | "call" | "nav" | "distribution" | "report";
-export type DeskMode = "decide" | "release";
+export type DeskFlow = "decide" | "release";
 export type StepState = "done" | "current" | "todo";
 export type Step = { id: string; label: string; owner: string; org: string; state: StepState; at?: string; note?: string };
 export type DeskStatus = "open" | "approved" | "denied" | "released" | "returned";
@@ -25,12 +28,14 @@ export type DeskStatus = "open" | "approved" | "denied" | "released" | "returned
 export type DeskItem = {
   id: string;
   kind: DeskKind;
-  mode: DeskMode;
+  mode: DeskFlow;
   title: string;
   /** the fund, company or family it concerns */
   subject: string;
   /** the sponsor or client organisation */
   client: string;
+  /** the sponsor whose signatory gives GP approval */
+  clientOrg?: string;
   href: string;
   submitted: string;
   due: string;
@@ -121,6 +126,7 @@ function seedItems(): DeskItem[] {
       title: o.investorName,
       subject: short(o.fundId),
       client: gpName(o.fundId),
+      clientOrg: fundById(o.fundId)?.gpId,
       href: `/admin/fund/onboarding/${o.id}`,
       submitted: o.lastActivity,
       due: o.id === "ob-1030" ? "2026-11-23" : "2026-11-28",
@@ -158,6 +164,7 @@ function seedItems(): DeskItem[] {
       title: `Capital Call No. ${c.number}`,
       subject: short(c.fundId),
       client: gpName(c.fundId),
+      clientOrg: fundById(c.fundId)?.gpId,
       href: `/admin/fund/capital-calls/${c.id}`,
       submitted: c.noticeDate,
       due: "2026-11-26",
@@ -176,6 +183,7 @@ function seedItems(): DeskItem[] {
     title: `NAV ${PERIOD.label}`,
     subject: short(PERIOD.fundId),
     client: gpName(PERIOD.fundId),
+    clientOrg: fundById(PERIOD.fundId)?.gpId,
     href: "/admin/fund/nav",
     submitted: PERIOD.reviewDeadline,
     due: PERIOD.approvalDeadline,
@@ -194,6 +202,7 @@ function seedItems(): DeskItem[] {
       title: `Distribution of ${longDate(d.date)}`,
       subject: short(d.fundId),
       client: gpName(d.fundId),
+      clientOrg: fundById(d.fundId)?.gpId,
       href: "/admin/fund/distributions",
       submitted: "2026-11-18",
       due: "2026-12-10",
@@ -212,6 +221,7 @@ function seedItems(): DeskItem[] {
     title: "Quarterly report Q3 2026",
     subject: short("stx-anchor"),
     client: gpName("stx-anchor"),
+    clientOrg: fundById("stx-anchor")?.gpId,
     href: "/admin/report-studio/r-stx-anchor-q3",
     submitted: "2026-11-21",
     due: "2026-11-30",
@@ -279,38 +289,57 @@ function seedRecords(): RecordEntry[] {
   return out.sort((a, b) => b.at.localeCompare(a.at));
 }
 
-/* ───────────────────────── store ───────────────────────── */
+/* ───────────────────────── store ─────────────────────────
+   One store, two places it can live: the shared database when this visit is live (see lib/live.ts), otherwise
+   this browser. The screens read the same state either way. */
 
-type State = { v: 1; items: DeskItem[]; records: RecordEntry[]; holds: string[] };
+export type DeskMode = "browser" | "live" | "connecting";
+export type DeskState = { v: 1; items: DeskItem[]; records: RecordEntry[]; holds: string[]; mode?: DeskMode; reason?: string; me?: LiveProfile };
+type State = DeskState;
 const KEY = "aurum-desk-v1";
 const SEED: State = { v: 1, items: seedItems(), records: seedRecords(), holds: [] };
 
 let cache: State | null = null;
-function load(): State {
-  if (cache) return cache;
+let live: LiveProfile | null = null;
+let started = false;
+
+function loadLocal(): State {
   if (typeof window === "undefined") return SEED;
   try {
     const raw = window.localStorage.getItem(KEY);
     const s = raw ? (JSON.parse(raw) as State) : null;
-    cache = s && s.v === 1 && Array.isArray(s.items) ? s : SEED;
+    return s && s.v === 1 && Array.isArray(s.items) ? s : SEED;
   } catch {
-    cache = SEED;
+    return SEED;
   }
+}
+function load(): State {
+  if (cache) return cache;
+  if (typeof window === "undefined") return SEED;
+  cache = { ...loadLocal(), mode: "connecting" };
   return cache;
 }
 const listeners = new Set<() => void>();
-function save(s: State) {
+function emit(s: State) {
   cache = s;
-  try {
-    window.localStorage.setItem(KEY, JSON.stringify(s));
-  } catch {}
   listeners.forEach((l) => l());
+}
+function save(s: State) {
+  if (live) return emit(s);
+  try {
+    window.localStorage.setItem(KEY, JSON.stringify({ v: 1, items: s.items, records: s.records, holds: s.holds }));
+  } catch {}
+  emit({ ...s, mode: "browser" });
 }
 function subscribe(l: () => void) {
   listeners.add(l);
+  if (!started) {
+    started = true;
+    void connect();
+  }
   const onStorage = (e: StorageEvent) => {
-    if (e.key === KEY) {
-      cache = null;
+    if (e.key === KEY && !live) {
+      cache = { ...loadLocal(), mode: "browser" };
       l();
     }
   };
@@ -324,11 +353,84 @@ export function useDesk(): State {
   return useSyncExternalStore(subscribe, load, () => SEED);
 }
 
+async function connect() {
+  const s = await liveSession();
+  if (s.mode !== "live") return emit({ ...loadLocal(), mode: "browser", reason: s.reason });
+  live = s.profile;
+  await refresh();
+}
+
+type StepRow = { item_id: string; position: number; step: Step["id"]; label: string; owner: string; org: string; state: StepState; at: string | null; note: string | null };
+async function refresh() {
+  const sb = supabaseBrowser();
+  if (!sb || !live) return;
+  const [items, steps, records, holds] = await Promise.all([
+    sb.from("desk_items").select("*").order("due"),
+    sb.from("desk_steps").select("*").order("position"),
+    sb.from("compliance_records").select("*").order("at", { ascending: false }),
+    sb.from("comm_holds").select("group_id"),
+  ]);
+  const byItem = new Map<string, Step[]>();
+  for (const r of (steps.data ?? []) as StepRow[])
+    byItem.set(r.item_id, [
+      ...(byItem.get(r.item_id) ?? []),
+      { id: r.step, label: r.label, owner: r.owner, org: r.org, state: r.state, at: r.at ?? undefined, note: r.note ?? undefined },
+    ]);
+  emit({
+    v: 1,
+    mode: "live",
+    me: live,
+    items: (items.data ?? []).map((r): DeskItem => ({
+      id: r.id,
+      kind: r.kind,
+      mode: r.mode,
+      title: r.title,
+      subject: r.subject,
+      client: r.client,
+      clientOrg: r.client_org ?? undefined,
+      href: r.href,
+      submitted: r.submitted ?? "",
+      due: r.due,
+      status: r.status,
+      documents: r.documents ?? [],
+      recipients: r.recipients ?? undefined,
+      steps: byItem.get(r.id) ?? [],
+      decision: r.decision_by ? { by: r.decision_by, at: r.decision_at, note: r.decision_note ?? undefined } : undefined,
+    })),
+    records: (records.data ?? []).map((r): RecordEntry => ({
+      id: r.id,
+      kind: r.kind,
+      title: r.title,
+      subject: r.subject,
+      client: r.client,
+      outcome: r.outcome,
+      at: r.at,
+      steps: r.steps ?? [],
+      documents: r.documents ?? [],
+      recipients: r.recipients ?? undefined,
+      href: r.href,
+      note: r.note ?? undefined,
+      sample: r.sample,
+    })),
+    holds: (holds.data ?? []).map((h) => h.group_id as string),
+  });
+}
+
+/** Runs a database function and reloads; returns the database's reason when it refuses. */
+async function call(fn: string, args: Record<string, unknown>): Promise<string | null> {
+  const sb = supabaseBrowser()!;
+  const { error } = await sb.rpc(fn, args);
+  await refresh();
+  return error ? error.message : null;
+}
+
 const now = () => new Date().toISOString();
 export const currentStep = (i: DeskItem) => i.steps.find((s) => s.state === "current");
 /** Release is only possible once every step before it is done. */
 export const releasable = (i: DeskItem) => i.status === "open" && currentStep(i)?.id === "release";
 export const decidable = (i: DeskItem) => i.status === "open" && currentStep(i)?.id === "decision";
+/** With Compliance now: a release or a decision is the current step. */
+export const withCompliance = (i: DeskItem) => i.status === "open" && (currentStep(i)?.id === "release" || currentStep(i)?.id === "decision");
 
 function toRecord(i: DeskItem, outcome: RecordEntry["outcome"], note?: string): RecordEntry {
   return {
@@ -352,54 +454,142 @@ function advance(i: DeskItem, by: string, note?: string): DeskItem {
   const steps = i.steps.map((s, j): Step => (j === k ? { ...s, state: "done", at: now(), owner: by || s.owner, note } : j === k + 1 ? { ...s, state: "current" } : s));
   return { ...i, steps };
 }
+const audit = (by: string, action: string, i: DeskItem) => recordAudit({ user: by, action, object: `${KIND_LABEL[i.kind]} · ${i.title} · ${i.subject}` });
 
+/** Each action returns null when done, or the reason it was refused. */
 export const desk = {
   /** Completes the current step (prepared, reviewed, GP approved). Release and decisions have their own actions. */
-  complete(id: string, by: string, note?: string) {
-    const s = load();
-    save({ ...s, items: s.items.map((i) => (i.id === id ? advance(i, by, note) : i)) });
-  },
-  release(id: string, by: string) {
+  async complete(id: string, by: string, note?: string): Promise<string | null> {
+    if (live) return call("desk_complete", { p_item: id, p_note: note ?? null });
     const s = load();
     const i = s.items.find((x) => x.id === id);
-    if (!i || !releasable(i)) return;
+    if (!i) return "Not found";
+    audit(by, `Completed ${currentStep(i)?.label ?? "step"}`, i);
+    save({ ...s, items: s.items.map((x) => (x.id === id ? advance(x, by, note) : x)) });
+    return null;
+  },
+  async release(id: string, by: string): Promise<string | null> {
+    if (live) return call("desk_release", { p_item: id });
+    const s = load();
+    const i = s.items.find((x) => x.id === id);
+    if (!i || !releasable(i)) return "Every earlier step must be done first";
     const done = { ...advance(i, by), status: "released" as const, decision: { by, at: now() } };
+    audit(by, "Released", i);
     save({ ...s, items: s.items.map((x) => (x.id === id ? done : x)), records: [toRecord(done, "Issued"), ...s.records] });
+    return null;
   },
   /** Back to the preparer with a reason; the chain starts again from preparation. */
-  returnItem(id: string, by: string, reason: string) {
-    const s = load();
-    save({
-      ...s,
-      items: s.items.map((i) =>
-        i.id === id
-          ? {
-              ...i,
-              status: "open" as const,
-              decision: { by, at: now(), note: `Returned: ${reason}` },
-              steps: i.steps.map((st, j): Step => ({ ...st, state: j === 0 ? "current" : "todo", at: undefined })),
-            }
-          : i,
-      ),
-    });
-  },
-  decide(id: string, by: string, approve: boolean, reason?: string) {
+  async returnItem(id: string, by: string, reason: string): Promise<string | null> {
+    if (live) return call("desk_return", { p_item: id, p_reason: reason });
     const s = load();
     const i = s.items.find((x) => x.id === id);
-    if (!i || !decidable(i)) return;
-    const done = { ...advance(i, by, reason), status: approve ? ("approved" as const) : ("denied" as const), decision: { by, at: now(), note: reason } };
-    save({ ...s, items: s.items.map((x) => (x.id === id ? done : x)), records: [toRecord(done, approve ? "Approved" : "Denied", reason), ...s.records] });
+    if (!i) return "Not found";
+    audit(by, `Returned: ${reason}`, i);
+    save({
+      ...s,
+      items: s.items.map((x) =>
+        x.id === id
+          ? {
+              ...x,
+              status: "open" as const,
+              decision: { by, at: now(), note: `Returned: ${reason}` },
+              steps: x.steps.map((st, j): Step => ({ ...st, state: j === 0 ? "current" : "todo", at: undefined })),
+            }
+          : x,
+      ),
+    });
+    return null;
   },
-  toggleHold(groupId: string) {
+  async decide(id: string, by: string, approve: boolean, reason?: string): Promise<string | null> {
+    if (live) return call("desk_decide", { p_item: id, p_approve: approve, p_reason: reason ?? null });
     const s = load();
-    save({ ...s, holds: s.holds.includes(groupId) ? s.holds.filter((h) => h !== groupId) : [...s.holds, groupId] });
+    const i = s.items.find((x) => x.id === id);
+    if (!i || !decidable(i)) return "The file is not ready for a decision";
+    const done = { ...advance(i, by, reason), status: approve ? ("approved" as const) : ("denied" as const), decision: { by, at: now(), note: reason } };
+    audit(by, approve ? "Approved" : `Denied: ${reason}`, i);
+    save({ ...s, items: s.items.map((x) => (x.id === id ? done : x)), records: [toRecord(done, approve ? "Approved" : "Denied", reason), ...s.records] });
+    return null;
   },
-  reset() {
-    save(SEED);
+  async toggleHold(groupId: string): Promise<string | null> {
+    const s = load();
+    const on = s.holds.includes(groupId);
+    if (live) {
+      const sb = supabaseBrowser()!;
+      const { error } = on ? await sb.from("comm_holds").delete().eq("group_id", groupId) : await sb.from("comm_holds").insert({ group_id: groupId });
+      await refresh();
+      return error ? error.message : null;
+    }
+    save({ ...s, holds: on ? s.holds.filter((h) => h !== groupId) : [...s.holds, groupId] });
+    return null;
+  },
+  /** Puts the sample queue back. In the database, an administrator loads it once; existing items are kept. */
+  async reset(): Promise<string | null> {
+    if (!live) {
+      save(SEED);
+      return null;
+    }
+    const sb = supabaseBrowser()!;
+    const { error: e1 } = await sb.from("desk_items").upsert(
+      SEED.items.map((i) => ({
+        id: i.id,
+        kind: i.kind,
+        mode: i.mode,
+        title: i.title,
+        subject: i.subject,
+        client: i.client,
+        client_org: i.clientOrg ?? null,
+        href: i.href,
+        submitted: i.submitted || null,
+        due: i.due,
+        documents: i.documents,
+        recipients: i.recipients ?? null,
+      })),
+      { onConflict: "id", ignoreDuplicates: true },
+    );
+    if (e1) return e1.message;
+    const { error: e2 } = await sb.from("desk_steps").upsert(
+      SEED.items.flatMap((i) =>
+        i.steps.map((st, position) => ({
+          item_id: i.id,
+          position,
+          step: st.id,
+          label: st.label,
+          owner: st.owner,
+          org: st.org,
+          state: st.state,
+          at: st.at ?? null,
+          note: st.note ?? null,
+        })),
+      ),
+      { onConflict: "item_id,position", ignoreDuplicates: true },
+    );
+    if (e2) return e2.message;
+    const { count } = await sb.from("compliance_records").select("id", { count: "exact", head: true }).eq("sample", true);
+    if (!count) {
+      const { error: e3 } = await sb.from("compliance_records").insert(
+        SEED.records.map((r) => ({
+          kind: r.kind,
+          title: r.title,
+          subject: r.subject,
+          client: r.client,
+          outcome: r.outcome,
+          at: r.at,
+          steps: r.steps,
+          documents: r.documents,
+          recipients: r.recipients ?? null,
+          href: r.href,
+          note: r.note ?? null,
+          sample: true,
+        })),
+      );
+      if (e3) return e3.message;
+    }
+    await refresh();
+    return null;
   },
 };
 
 export const daysTo = (iso: string) => Math.round((Date.parse(`${iso.slice(0, 10)}T12:00:00Z`) - Date.parse(`${DESK_TODAY}T12:00:00Z`)) / 86_400_000);
-export const openCount = (s: State) => s.items.filter((i) => i.status === "open" && currentStep(i)?.owner === COMPLIANCE_OFFICER).length;
+export const openCount = (s: State) => s.items.filter(withCompliance).length;
 /** Items with Compliance now, from the sample queue (the hub and sidebar badges). */
 export const seedComplianceCount = () => openCount(SEED);

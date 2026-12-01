@@ -126,6 +126,7 @@ export const firmModules: FirmModule[] = [
       { id: "communications", label: ["Communications"], sub: "Every message kept", href: "/admin/compliance?tab=communications" },
       { id: "calendar", label: ["Calendar"], sub: `${c.due30} due in 30 days`, alert: c.overdue > 0, href: "/admin/compliance?tab=calendar" },
       { id: "add-date", label: ["Add a", "date"], sub: "To the calendar", href: "/admin/compliance?tab=calendar&new=1" },
+      { id: "audit", label: ["Audit log"], sub: "Who did what", href: "/admin/compliance?tab=audit" },
     ],
   },
 ];
