@@ -6,6 +6,8 @@ import { ArrowLeft, Lock } from "lucide-react";
 import { GpLogo, AdministeredByAurum } from "@/components/brand/GpLogo";
 import { Button } from "@/components/ui";
 import { LoginStage } from "@/components/auth/LoginStage";
+import { DoorHeader, DoorRow, useLastDoor } from "@/components/auth/DoorChooser";
+import type { Door } from "@/lib/entrances";
 import { EntranceBackdrop } from "@/components/auth/AuthShell";
 import { useBrand } from "@/components/brand/BrandProvider";
 import { resolveLook } from "@/lib/entrances";
@@ -20,7 +22,16 @@ const input =
 export function BrandedLogin({ gp }: { gp: GpClient }) {
   const router = useRouter();
   const motion = useMotionAllowed();
-  const [step, setStep] = useState<"credentials" | "code">("credentials");
+  // first, who is signing in: an investor in the manager's funds, or the manager's own team
+  const [step, setStep] = useState<"choose" | "credentials" | "code">("choose");
+  const [door, setDoor] = useState<"investor" | "team">("investor");
+  const lastKey = `aurum-last-door:${gp.id}`;
+  const last = useLastDoor(lastKey);
+  const doors: Door[] = [
+    { id: "investor", name: "Investor portal", who: "Statements, notices, reports and tax documents" },
+    { id: "team", name: `${gp.shortName} team`, who: "Your funds, investors, approvals and reporting" },
+  ];
+  const ordered = last === "team" ? [doors[1], doors[0]] : doors;
   const [email, setEmail] = useState("m.calloway@callowaytrust.com");
   const [code, setCode] = useState<string[]>(Array(6).fill(""));
   const refs = useRef<(HTMLInputElement | null)[]>([]);
@@ -51,13 +62,33 @@ export function BrandedLogin({ gp }: { gp: GpClient }) {
         </>
       }
     >
-      {step === "credentials" ? (
+      {step === "choose" ? (
         <>
           <div className="mb-5">
             <GpLogo gp={gp} height={tall ? 44 : 22} />
           </div>
           <h1 className="text-[20px] font-semibold tracking-[-0.015em]">Sign in</h1>
-          <p className="mt-1.5 text-[14px] text-stone-600">Access your {gp.shortName} investor account.</p>
+          <p className="mt-1.5 text-[14px] text-stone-600">Where would you like to go?</p>
+          <nav aria-label="Where to sign in" className="mt-4">
+            {ordered.map((d, i) => (
+              <DoorRow
+                key={d.id}
+                d={d}
+                tag={i === 0 && last ? "Last used" : undefined}
+                storeKey={lastKey}
+                onPick={() => {
+                  setDoor(d.id as "investor" | "team");
+                  setStep("credentials");
+                }}
+              />
+            ))}
+          </nav>
+        </>
+      ) : step === "credentials" ? (
+        <>
+          <DoorHeader name={door === "team" ? `${gp.shortName} team` : "Investor portal"} onBack={() => setStep("choose")} />
+          <h1 className="text-[20px] font-semibold tracking-[-0.015em]">Sign in</h1>
+          <p className="mt-1.5 text-[14px] text-stone-600">{door === "team" ? `To the ${gp.shortName} workspace.` : `Access your ${gp.shortName} investor account.`}</p>
           <form
             className="mt-6 space-y-5"
             onSubmit={(e) => {
@@ -98,7 +129,7 @@ export function BrandedLogin({ gp }: { gp: GpClient }) {
             className="mt-6"
             onSubmit={(e) => {
               e.preventDefault();
-              router.push(`/investor/${gp.id}`);
+              router.push(door === "team" ? `/gp/${gp.id}` : `/investor/${gp.id}`);
             }}
           >
             <div className="flex justify-between gap-2">
