@@ -76,7 +76,7 @@ export function ScreeningBanner({ id }: { id: string }) {
         <span className="font-semibold">Approval and countersignature are locked.</span> {block}
       </div>
       <Link
-        href={`/admin/compliance?tab=screening#${c.id}`}
+        href={`/admin/compliance?tab=approvals#${c.id}`}
         className="inline-flex shrink-0 items-center gap-1 self-start font-semibold text-ink-900 underline-offset-2 hover:underline"
       >
         Open the case <ArrowUpRight size={13} />
@@ -137,7 +137,7 @@ export function ScreeningAside({ id }: { id: string }) {
               </div>
             )}
             <Link
-              href={`/admin/compliance?tab=screening#${c.id}`}
+              href={`/admin/compliance?tab=approvals#${c.id}`}
               className="mt-3 inline-flex items-center gap-1 text-[12.5px] font-semibold text-ink-900 underline-offset-2 hover:underline"
             >
               Open in Compliance <ArrowUpRight size={13} />

@@ -113,7 +113,7 @@ export function hrefOf(r: Ref) {
     case "subscription":
       return `/admin/fund/onboarding/${r.id}`;
     case "screening":
-      return `/admin/compliance?tab=screening#${r.id}`;
+      return `/admin/compliance?tab=approvals#${r.id}`;
     case "investor":
       return `/admin/fund/investors`;
     case "call":

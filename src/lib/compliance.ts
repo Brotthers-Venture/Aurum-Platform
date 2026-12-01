@@ -8,22 +8,132 @@ export type Deadline = { id: string; title: string; authority: string; entity: s
 export type Policy = { id: string; name: string; version: string; owner: string; lastReviewed: string; nextReview: string; attested: number };
 export type Course = { id: string; name: string; due: string };
 export type TrainingRow = { person: string; role: string; status: Record<string, "Complete" | "Due" | "Overdue"> };
-export type Alert = { id: string; subject: string; context: string; kind: "PEP" | "Sanctions" | "Adverse media"; list: string; score: number; raised: string; status: "Needs review" | "Cleared" | "Escalated"; firstReviewer?: string; note?: string };
+export type Alert = {
+  id: string;
+  subject: string;
+  context: string;
+  kind: "PEP" | "Sanctions" | "Adverse media";
+  list: string;
+  score: number;
+  raised: string;
+  status: "Needs review" | "Cleared" | "Escalated";
+  firstReviewer?: string;
+  note?: string;
+};
 export type AccessReview = { id: string; system: string; users: number; reviewer: string; due: string; status: "Not started" | "In progress" | "Complete"; findings: number };
 
 export const deadlines: Deadline[] = [
-  { id: "c1", title: "Register of directors update — new subsidiary", authority: "BVI Registry", entity: "Altamira Holdings", due: "2026-11-21", owner: "Bianca Freitas", status: "Overdue", recurrence: "On change" },
-  { id: "c2", title: "CVM periodic report", authority: "CVM (Brazil)", entity: "FIP Horizonte", due: "2026-12-10", owner: "Rafael Mendes", status: "In progress", recurrence: "Monthly" },
-  { id: "c3", title: "Annual AML risk assessment", authority: "Internal (AML program)", entity: "Aurum", due: "2026-12-15", owner: "Carla Nogueira", status: "In progress", recurrence: "Annual" },
-  { id: "c4", title: "Annual compliance training", authority: "Internal", entity: "All staff", due: "2026-12-15", owner: "Carla Nogueira", status: "In progress", recurrence: "Annual" },
-  { id: "c5", title: "Quarterly user access review", authority: "Internal (SOC 1 control)", entity: "Aurum", due: "2026-12-31", owner: "Carla Nogueira", status: "In progress", recurrence: "Quarterly" },
-  { id: "c6", title: "State notice filings", authority: "State securities regulators", entity: "Cascade Real Estate Fund I", due: "2027-01-08", owner: "Olivia Brandt", status: "Upcoming", recurrence: "Per offering" },
-  { id: "c7", title: "Annual returns — 14 entities", authority: "Cayman Registrar", entity: "Cayman vehicles", due: "2027-01-31", owner: "Bianca Freitas", status: "In progress", recurrence: "Annual" },
-  { id: "c8", title: "SOC 1 Type II report", authority: "Independent auditor", entity: "Aurum", due: "2027-02-28", owner: "Carla Nogueira", status: "Upcoming", recurrence: "Annual" },
+  {
+    id: "c1",
+    title: "Register of directors update — new subsidiary",
+    authority: "BVI Registry",
+    entity: "Altamira Holdings",
+    due: "2026-11-21",
+    owner: "Bianca Freitas",
+    status: "Overdue",
+    recurrence: "On change",
+  },
+  {
+    id: "c2",
+    title: "CVM periodic report",
+    authority: "CVM (Brazil)",
+    entity: "FIP Horizonte",
+    due: "2026-12-10",
+    owner: "Rafael Mendes",
+    status: "In progress",
+    recurrence: "Monthly",
+  },
+  {
+    id: "c3",
+    title: "Annual AML risk assessment",
+    authority: "Internal (AML program)",
+    entity: "Aurum",
+    due: "2026-12-15",
+    owner: "Carla Nogueira",
+    status: "In progress",
+    recurrence: "Annual",
+  },
+  {
+    id: "c4",
+    title: "Annual compliance training",
+    authority: "Internal",
+    entity: "All staff",
+    due: "2026-12-15",
+    owner: "Carla Nogueira",
+    status: "In progress",
+    recurrence: "Annual",
+  },
+  {
+    id: "c5",
+    title: "Quarterly user access review",
+    authority: "Internal (SOC 1 control)",
+    entity: "Aurum",
+    due: "2026-12-31",
+    owner: "Carla Nogueira",
+    status: "In progress",
+    recurrence: "Quarterly",
+  },
+  {
+    id: "c6",
+    title: "State notice filings",
+    authority: "State securities regulators",
+    entity: "Cascade Real Estate Fund I",
+    due: "2027-01-08",
+    owner: "Olivia Brandt",
+    status: "Upcoming",
+    recurrence: "Per offering",
+  },
+  {
+    id: "c7",
+    title: "Annual returns — 14 entities",
+    authority: "Cayman Registrar",
+    entity: "Cayman vehicles",
+    due: "2027-01-31",
+    owner: "Bianca Freitas",
+    status: "In progress",
+    recurrence: "Annual",
+  },
+  {
+    id: "c8",
+    title: "SOC 1 Type II report",
+    authority: "Independent auditor",
+    entity: "Aurum",
+    due: "2027-02-28",
+    owner: "Carla Nogueira",
+    status: "Upcoming",
+    recurrence: "Annual",
+  },
   { id: "c9", title: "Investor tax packages (K-1)", authority: "IRS", entity: "US vehicles", due: "2027-03-15", owner: "Rafael Mendes", status: "Upcoming", recurrence: "Annual" },
-  { id: "c10", title: "Form ADV annual amendment", authority: "SEC", entity: "Strlex Capital Group (client)", due: "2027-03-31", owner: "Luiza Andrade", status: "Upcoming", recurrence: "Annual" },
-  { id: "c11", title: "Florida annual report", authority: "Florida Division of Corporations", entity: "Aurum", due: "2027-05-01", owner: "Bianca Freitas", status: "Upcoming", recurrence: "Annual" },
-  { id: "c12", title: "Q3 investor statements delivered", authority: "LPA obligation", entity: "All vehicles", due: "2026-11-14", owner: "Luiza Andrade", status: "Filed", recurrence: "Quarterly" },
+  {
+    id: "c10",
+    title: "Form ADV annual amendment",
+    authority: "SEC",
+    entity: "Strlex Capital Group (client)",
+    due: "2027-03-31",
+    owner: "Luiza Andrade",
+    status: "Upcoming",
+    recurrence: "Annual",
+  },
+  {
+    id: "c11",
+    title: "Florida annual report",
+    authority: "Florida Division of Corporations",
+    entity: "Aurum",
+    due: "2027-05-01",
+    owner: "Bianca Freitas",
+    status: "Upcoming",
+    recurrence: "Annual",
+  },
+  {
+    id: "c12",
+    title: "Q3 investor statements delivered",
+    authority: "LPA obligation",
+    entity: "All vehicles",
+    due: "2026-11-14",
+    owner: "Luiza Andrade",
+    status: "Filed",
+    recurrence: "Quarterly",
+  },
 ];
 
 export const policies: Policy[] = [
@@ -58,11 +168,62 @@ export const training: TrainingRow[] = [
 ];
 
 export const alerts: Alert[] = [
-  { id: "al1", subject: "Ana & Rafael Monteiro", context: "Investor onboarding · Atlântico II", kind: "PEP", list: "Global PEP list", score: 78, raised: "2026-11-22", status: "Needs review", firstReviewer: "Carla Nogueira", note: "Possible match — date of birth differs" },
-  { id: "al2", subject: "Kestrel Digital Assets Ltd.", context: "Sales prospect · Blockchain", kind: "Adverse media", list: "News screening", score: 54, raised: "2026-11-21", status: "Needs review" },
-  { id: "al3", subject: "Paulo Ferreira", context: "Bank change request · Ferreira Holdings", kind: "Sanctions", list: "OFAC SDN", score: 41, raised: "2026-11-22", status: "Needs review" },
-  { id: "al4", subject: "Helena M. Prado", context: "KYC refresh · STX-Anchor", kind: "PEP", list: "Global PEP list", score: 62, raised: "2026-11-15", status: "Cleared", firstReviewer: "Carla Nogueira", note: "Different person — confirmed by passport" },
-  { id: "al5", subject: "Whitmore Advisory LLC", context: "Data room guest · Altamira", kind: "Adverse media", list: "News screening", score: 70, raised: "2026-11-18", status: "Escalated", firstReviewer: "Carla Nogueira", note: "Litigation article — sent to counsel" },
+  {
+    id: "al1",
+    subject: "Ana & Rafael Monteiro",
+    context: "Investor onboarding · Atlântico II",
+    kind: "PEP",
+    list: "Global PEP list",
+    score: 78,
+    raised: "2026-11-22",
+    status: "Needs review",
+    firstReviewer: "Carla Nogueira",
+    note: "Possible match — date of birth differs",
+  },
+  {
+    id: "al2",
+    subject: "Kestrel Digital Assets Ltd.",
+    context: "Sales prospect · Blockchain",
+    kind: "Adverse media",
+    list: "News screening",
+    score: 54,
+    raised: "2026-11-21",
+    status: "Needs review",
+  },
+  {
+    id: "al3",
+    subject: "Paulo Ferreira",
+    context: "Bank change request · Ferreira Holdings",
+    kind: "Sanctions",
+    list: "OFAC SDN",
+    score: 41,
+    raised: "2026-11-22",
+    status: "Needs review",
+  },
+  {
+    id: "al4",
+    subject: "Helena M. Prado",
+    context: "KYC refresh · STX-Anchor",
+    kind: "PEP",
+    list: "Global PEP list",
+    score: 62,
+    raised: "2026-11-15",
+    status: "Cleared",
+    firstReviewer: "Carla Nogueira",
+    note: "Different person — confirmed by passport",
+  },
+  {
+    id: "al5",
+    subject: "Whitmore Advisory LLC",
+    context: "Data room guest · Altamira",
+    kind: "Adverse media",
+    list: "News screening",
+    score: 70,
+    raised: "2026-11-18",
+    status: "Escalated",
+    firstReviewer: "Carla Nogueira",
+    note: "Litigation article — sent to counsel",
+  },
 ];
 
 export const accessReviews: AccessReview[] = [
@@ -88,4 +249,26 @@ export function complianceCounts() {
     reviewsDone: accessReviews.filter((r) => r.status === "Complete").length,
     reviews: accessReviews.length,
   };
+}
+
+/* ───────────── the calendar the team keeps (in this browser until the database is connected) ───────────── */
+
+const DATES_KEY = "aurum-compliance-dates-v1";
+export type SavedDates = { added: Deadline[]; filed: string[]; removed: string[] };
+export const NO_SAVED_DATES: SavedDates = { added: [], filed: [], removed: [] };
+export function readSavedDates(): SavedDates {
+  try {
+    return { ...NO_SAVED_DATES, ...(JSON.parse(window.localStorage.getItem(DATES_KEY) ?? "{}") as SavedDates) };
+  } catch {
+    return NO_SAVED_DATES;
+  }
+}
+export function writeSavedDates(s: SavedDates) {
+  try {
+    window.localStorage.setItem(DATES_KEY, JSON.stringify(s));
+  } catch {}
+}
+/** Sample deadlines plus the dates the team added, with what has been filed or removed. */
+export function calendarDates(base: Deadline[] = deadlines, saved: SavedDates = readSavedDates()): Deadline[] {
+  return [...base, ...saved.added].filter((d) => !saved.removed.includes(d.id)).map((d) => (saved.filed.includes(d.id) ? { ...d, status: "Filed" as const } : d));
 }

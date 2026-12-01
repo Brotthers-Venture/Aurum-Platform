@@ -118,15 +118,14 @@ export const firmModules: FirmModule[] = [
     name: "Compliance",
     color: FIRM.compliance,
     href: "/admin/compliance",
-    badge: desk + c.overdue + c.alerts,
+    badge: desk + c.overdue,
     badgeLabel: "items need attention",
     ring: [
       { id: "approvals", label: ["Approvals"], sub: desk ? `${desk} waiting` : "None waiting", alert: desk > 0, href: "/admin/compliance?tab=approvals" },
       { id: "records", label: ["Records"], sub: "Issued and decided", href: "/admin/compliance?tab=records" },
       { id: "communications", label: ["Communications"], sub: "Every message kept", href: "/admin/compliance?tab=communications" },
       { id: "calendar", label: ["Calendar"], sub: `${c.due30} due in 30 days`, alert: c.overdue > 0, href: "/admin/compliance?tab=calendar" },
-      { id: "screening", label: ["Screening"], sub: `${c.alerts} to review`, alert: c.alerts > 0, href: "/admin/compliance?tab=screening" },
-      { id: "audit", label: ["Audit log"], sub: "Append-only", href: "/admin/compliance?tab=audit" },
+      { id: "add-date", label: ["Add a", "date"], sub: "To the calendar", href: "/admin/compliance?tab=calendar&new=1" },
     ],
   },
 ];

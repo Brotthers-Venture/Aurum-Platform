@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Bell } from "lucide-react";
 import { cx } from "@/components/ui";
@@ -8,6 +8,7 @@ import { openTasks, isWaiting, type Plan } from "@/lib/plans";
 import { postToChat } from "@/lib/chat-store";
 import { KIND_LABEL, currentStep, daysTo, desk, useDesk, type DeskItem } from "@/lib/desk";
 import { StepChain } from "./ComplianceDesk";
+import { calendarDates, deadlines as sampleDates, type Deadline } from "@/lib/compliance";
 import { fmtShort } from "./kit";
 
 /**
@@ -48,7 +49,27 @@ export function MyWork({
   flash: (t: string) => void;
 }) {
   const d = useDesk();
+  const [dates, setDates] = useState<Deadline[]>(sampleDates);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- dates the team added live in this browser
+    setDates(calendarDates());
+  }, []);
   const all: Work[] = [];
+
+  // Compliance calendar dates with an owner: filings, regulatory deadlines, and dates the team added.
+  for (const c of dates.filter((x) => x.status !== "Filed" && x.owner)) {
+    all.push({
+      key: `c-${c.id}`,
+      what: c.title,
+      kind: "Compliance date",
+      where: [c.entity, c.authority].filter(Boolean).join(" · "),
+      due: c.due,
+      days: daysTo(c.due),
+      owner: norm(c.owner),
+      waiting: [],
+      act: { label: "Open calendar", href: "/admin/compliance?tab=calendar" },
+    });
+  }
   const waitingOnOthers: Work[] = [];
 
   for (const t of openTasks(plans)) {

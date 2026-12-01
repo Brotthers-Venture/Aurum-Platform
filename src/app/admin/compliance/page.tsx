@@ -5,9 +5,9 @@ import { ComplianceWorkspace, type ComplianceTab } from "@/components/firm/Compl
 
 export const metadata: Metadata = { title: "Compliance" };
 
-const tabs: ComplianceTab[] = ["approvals", "records", "communications", "calendar", "screening", "audit"];
+const tabs: ComplianceTab[] = ["approvals", "records", "communications", "calendar"];
 
-export default function Page({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
+export default function Page({ searchParams }: { searchParams: Promise<{ tab?: string; new?: string }> }) {
   return (
     <ModulePage context="Compliance">
       <Suspense fallback={<div className="min-h-[70vh]" />}>
@@ -17,8 +17,8 @@ export default function Page({ searchParams }: { searchParams: Promise<{ tab?: s
   );
 }
 
-async function Body({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
-  const { tab } = await searchParams;
+async function Body({ searchParams }: { searchParams: Promise<{ tab?: string; new?: string }> }) {
+  const { tab, new: add } = await searchParams;
   const t = tabs.includes(tab as ComplianceTab) ? (tab as ComplianceTab) : "approvals";
-  return <ComplianceWorkspace key={t} tab={t} />;
+  return <ComplianceWorkspace key={`${t}${add ?? ""}`} tab={t} startNew={t === "calendar" && add === "1"} />;
 }

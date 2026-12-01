@@ -9,6 +9,7 @@ import { loadChat, type ChatState } from "@/lib/chat-store";
 import { personName, type ChatMessage } from "@/lib/chat";
 import { COMPLIANCE_OFFICER, KIND_LABEL, currentStep, daysTo, decidable, desk, releasable, useDesk, type DeskItem, type DeskKind, type RecordEntry, type Step } from "@/lib/desk";
 import { ActionButton, Card, GhostButton, Kpi, Pill, fmtDate, fmtShort, th, td } from "./kit";
+import { ScreeningCases, useCases } from "./ScreeningCases";
 
 /* The Compliance desk: Approvals (one queue), Records (what was issued and decided) and Communications (every message kept). */
 
@@ -91,6 +92,8 @@ export function Approvals({ color, flash, initialId }: { color: string; flash: (
   };
   const list = [...lists[show]].sort((a, b) => a.due.localeCompare(b.due));
   const decideN = lists.compliance.filter((i) => i.mode === "decide").length;
+  // A name match from investor screening locks that investor's approval until it is cleared here.
+  const screeningOpen = useCases().filter((c) => c.status === "Needs review" || c.status === "Awaiting second approver").length;
   return (
     <div className="space-y-5">
       <div className="grid grid-cols-4 gap-4">
@@ -180,6 +183,11 @@ export function Approvals({ color, flash, initialId }: { color: string; flash: (
           </tbody>
         </table>
       </Card>
+      {show === "compliance" && screeningOpen > 0 && (
+        <div id="screening" className="pt-2">
+          <ScreeningCases flash={flash} />
+        </div>
+      )}
       <div className="flex justify-end">
         <button
           onClick={() => {
