@@ -13,6 +13,8 @@ import { AssetDrawer } from "./AssetDrawer";
 import { REPORTING, totals, type Ccy, type Family } from "@/lib/wealth";
 
 const CCY_KEY = "aurum-wealth-ccy";
+/** Fired with a holding id to open its drawer from outside (the portal search). */
+export const WEALTH_OPEN_EVENT = "aurum-wealth-open";
 
 /**
  * A family's whole wealth — overview, explorer, structure, liquidity, reports, documents, to-dos and access.
@@ -49,8 +51,14 @@ export function WealthPlatform({
   }, []);
   useEffect(() => {
     const esc = (e: KeyboardEvent) => e.key === "Escape" && setAsset(null);
+    // the portal's search opens a holding from outside the platform
+    const openAsset = (e: Event) => setAsset((e as CustomEvent<string>).detail);
     window.addEventListener("keydown", esc);
-    return () => window.removeEventListener("keydown", esc);
+    window.addEventListener(WEALTH_OPEN_EVENT, openAsset);
+    return () => {
+      window.removeEventListener("keydown", esc);
+      window.removeEventListener(WEALTH_OPEN_EVENT, openAsset);
+    };
   }, []);
   const setCcy = (c: Ccy) => {
     setCcyState(c);
@@ -64,7 +72,7 @@ export function WealthPlatform({
   return (
     <Ctx.Provider value={ctx}>
       <div className="space-y-5">
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-3 border-b border-d-line print:hidden">
+        <div className={cx("flex flex-wrap items-center gap-x-5 gap-y-3 print:hidden", showNav && "border-b border-d-line")}>
           {showNav && (
             <nav className="-mb-px flex gap-5 overflow-x-auto">
               {WEALTH_PAGES.map((p) => (
@@ -82,7 +90,8 @@ export function WealthPlatform({
               ))}
             </nav>
           )}
-          <label className="mb-2 ml-auto flex items-center gap-2 text-[12px] text-d-text-3">
+          {!showNav && current !== "overview" && <h1 className="text-[22px] font-semibold tracking-[-0.01em] text-d-text">{WEALTH_PAGES.find((p) => p.id === current)?.label}</h1>}
+          <label className={cx("ml-auto flex items-center gap-2 text-[12px] text-d-text-3", showNav && "mb-2")}>
             Reporting currency
             <select
               value={ccy}

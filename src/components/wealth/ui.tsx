@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { cx } from "@/components/ui";
 import type { AssetClass, Ccy, Family, Totals } from "@/lib/wealth";
 
@@ -68,7 +68,7 @@ export function Panel({
   return (
     <section className={cx("overflow-hidden rounded-[10px] border border-d-line bg-d-surface", className)}>
       {title && (
-        <header className="flex min-h-[44px] items-center gap-2 border-b border-d-line-soft px-4 py-2.5">
+        <header className="flex min-h-[44px] flex-wrap items-center gap-x-2 gap-y-2 border-b border-d-line-soft px-4 py-2.5">
           <h2 className="text-[13.5px] font-semibold text-d-text">{title}</h2>
           {note && <span className="text-[12px] text-d-text-3">{note}</span>}
           {action && <div className="ml-auto flex items-center gap-2">{action}</div>}
@@ -168,7 +168,16 @@ export function AreaChart({
   pointLabel?: (i: number) => string;
 }) {
   const [hover, setHover] = useState<number | null>(null);
-  const W = 1000;
+  // drawn at the box's real width, so labels keep their size on a phone instead of shrinking with the picture
+  const [W, setW] = useState(1000);
+  const box = useRef<SVGSVGElement>(null);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([e]) => setW(Math.max(300, Math.round(e.contentRect.width))));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   const H = height;
   const min = Math.min(...values) * 0.995;
   const max = Math.max(...values) * 1.005;
@@ -183,6 +192,7 @@ export function AreaChart({
   const hv = hover === null ? null : values[hover];
   return (
     <svg
+      ref={box}
       viewBox={`0 0 ${W} ${H}`}
       className="block h-auto w-full touch-none select-none"
       role="img"

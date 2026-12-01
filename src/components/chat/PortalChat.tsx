@@ -58,7 +58,8 @@ export function PortalChat({ personId, className }: { personId: string; classNam
     ].sort((a, b) => b.at.localeCompare(a.at));
   }, [s, personId, brand.name]);
 
-  const current = convs.find((c) => c.id === open) ?? null;
+  // the latest conversation opens by default, so a family with one thread lands in it
+  const current = convs.find((c) => c.id === open) ?? convs[0] ?? null;
   const unread = (where: string) => {
     if (!s) return 0;
     const since = s.read[portalReadKey(personId, where)] ?? SINCE;
@@ -90,8 +91,8 @@ export function PortalChat({ personId, className }: { personId: string; classNam
               <button
                 key={c.id}
                 onClick={() => choose(c.id)}
-                aria-current={c.id === open ? "true" : undefined}
-                className={cx("flex w-full items-start gap-2.5 px-4 py-2.5 text-left hover:bg-d-raise", c.id === open && "bg-d-raise")}
+                aria-current={c.id === current?.id ? "true" : undefined}
+                className={cx("flex w-full items-start gap-2.5 px-4 py-2.5 text-left hover:bg-d-raise", c.id === current?.id && "bg-d-raise")}
               >
                 <span className="mt-0.5 shrink-0 text-d-text-3">
                   {c.kind === "channel" ? <Hash size={14} /> : c.kind === "direct" ? <Avatar id={c.who ?? ""} size={16} /> : <FileText size={14} />}

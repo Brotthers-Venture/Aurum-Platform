@@ -2,16 +2,17 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { ArrowRight, Building2, Check, Coins, FileText, Landmark, ListChecks, LogOut, MessagesSquare, Users } from "lucide-react";
+import { ArrowRight, Building2, Check, FileText, Users } from "lucide-react";
 import { cx } from "@/components/ui";
-import { AurumLogo } from "@/components/brand/Logo";
 import { usePreviewRole } from "@/components/admin/PreviewRole";
 import { ScopedMessages } from "@/components/comms/ScopedMessages";
 import { AURUM, PRESETS, brandVars, type Brand } from "@/lib/brand";
 import { STAGES, jurisdictions, type Formation } from "@/lib/formation";
 import { TENANTS, clientFormations, isOnboardedClient } from "@/lib/parties";
 import { people as commsPeople } from "@/lib/comms";
-import { familyOf } from "@/lib/wealth";
+import { familyOf, loadTodos } from "@/lib/wealth";
+import type { WealthPageId } from "@/components/wealth/ui";
+import { FamilyShell, type PortalRoom } from "./FamilyShell";
 import { progress } from "@/lib/checklist";
 import { WealthPlatform } from "@/components/wealth/WealthPlatform";
 import { OwnerWallet } from "@/components/blockchain/OwnerWallet";
@@ -52,16 +53,17 @@ const DOCS = [
 export function ClientPortal() {
   const { member } = usePreviewRole();
   const [tab, setTab] = useState<"overview" | "documents" | "messages" | "wealth" | "onboarding" | "shares" | "banking">("wealth");
+  const [wealthPage, setWealthPage] = useState<WealthPageId>("overview");
   const lists = useChecklists() ?? [];
   if (member.party !== "client")
     return (
-      <div className="flex min-h-dvh items-center justify-center bg-stone-50 p-8 text-center">
+      <div className="flex min-h-dvh items-center justify-center bg-d-bg p-8 text-center">
         <div>
-          <h1 className="text-[20px] font-semibold text-ink-900">Client portal</h1>
-          <p className="mt-2 max-w-[420px] text-[13px] text-stone-600">
+          <h1 className="text-[20px] font-semibold text-d-text">Client portal</h1>
+          <p className="mt-2 max-w-[420px] text-[13px] text-d-text-2">
             Clients sign in here. To preview it, choose a client under “Preview as” in the account menu of the console.
           </p>
-          <Link href="/admin" className="mt-4 inline-flex text-[13px] font-semibold text-ink-900 underline-offset-2 hover:underline">
+          <Link href="/admin" className="mt-4 inline-flex text-[13px] font-semibold text-d-text underline-offset-2 hover:underline">
             Back to the console
           </Link>
         </div>
@@ -86,160 +88,160 @@ export function ClientPortal() {
       .map((f) => ({ name: f.company, kind: f.type, where: jName(f.jurisdiction), role: "Formed through Corporate Solution" })),
   ];
 
-  return (
-    <div className="ws ws-light ws-bridge ws-portal min-h-dvh bg-d-bg" style={brandVars(brand) as React.CSSProperties}>
-      <header className="border-b border-stone-200 bg-white">
-        <div className="mx-auto flex h-16 max-w-[1240px] items-center gap-6 px-8 max-sm:gap-3 max-sm:px-4">
-          {tenant ? (
-            <span className="leading-none">
-              <span className="block font-serif text-[19px] text-ink-900">{brand.name}</span>
-              <span className="block text-[9px] font-semibold uppercase tracking-[0.22em] text-stone-500">{brand.tagline}</span>
-            </span>
-          ) : (
-            <AurumLogo variant="dark" height={30} />
-          )}
-          {formed && (
-            <nav className="flex h-full min-w-0 items-stretch gap-1 overflow-x-auto">
-              {(
-                [
-                  ...(family
-                    ? ([["wealth", "Wealth", Building2]] as const)
-                    : ([
-                        ["overview", "Overview", Building2],
-                        ["documents", "Documents", FileText],
-                      ] as const)),
-                  ...(hasBanking ? ([["banking", "Banking", Landmark]] as const) : []),
-                  ...(hasShares ? ([["shares", "Shares", Coins]] as const) : []),
-                  ...(mine.length
-                    ? ([["onboarding", openLists.length ? `Onboarding · ${openLists.reduce((n, l) => n + progress(l).open, 0)}` : "Onboarding", ListChecks]] as const)
-                    : []),
-                  ["messages", "Messages", MessagesSquare],
-                ] as const
-              ).map(([id, label, Icon]) => (
-                <button
-                  key={id}
-                  onClick={() => setTab(id)}
-                  className={cx(
-                    "relative flex items-center gap-1.5 whitespace-nowrap px-3 text-[13px] font-medium max-sm:px-1.5",
-                    view === id ? "text-ink-900" : "text-stone-500 hover:text-ink-900",
-                  )}
-                >
-                  <Icon size={14} strokeWidth={1.8} className="max-sm:hidden" /> {label}
-                  {view === id && <span className="absolute inset-x-3 bottom-0 h-0.5" style={{ background: "var(--tenant-ink)" }} />}
-                </button>
-              ))}
-            </nav>
-          )}
-          <div className="ml-auto flex items-center gap-3 text-right">
-            <span className="leading-tight max-sm:hidden">
-              <span className="block text-[12.5px] font-semibold text-ink-900">{member.name}</span>
-              <span className="block text-[11px] text-stone-500">{member.orgName}</span>
-            </span>
-            <Link href="/login" aria-label="Sign out" className="rounded-[6px] p-1.5 text-stone-400 hover:bg-stone-100 hover:text-ink-900">
-              <LogOut size={15} />
-            </Link>
-          </div>
-        </div>
-      </header>
+  const todosForMe = family ? loadTodos().filter((t) => t.family === family.id && !t.done && t.owner === member.name) : [];
+  const openItems = openLists.reduce((n, l) => n + progress(l).open, 0);
+  const rooms: PortalRoom[] = [
+    ...(family
+      ? [{ id: "wealth" as const, label: "Wealth" }]
+      : [
+          { id: "overview" as const, label: "Overview" },
+          { id: "documents" as const, label: "Documents" },
+        ]),
+    ...(hasBanking ? [{ id: "banking" as const, label: "Banking" }] : []),
+    ...(hasShares ? [{ id: "shares" as const, label: "Shares" }] : []),
+    ...(mine.length ? [{ id: "onboarding" as const, label: "Onboarding", badge: openItems }] : []),
+    { id: "messages" as const, label: "Messages" },
+  ];
+  const alerts = [
+    ...todosForMe.map((t) => ({ id: t.id, text: t.text, go: () => (setTab("wealth"), setWealthPage("todos")) })),
+    ...(openItems ? [{ id: "onb", text: `${openItems} onboarding ${openItems === 1 ? "item is" : "items are"} waiting for you`, go: () => setTab("onboarding") }] : []),
+  ];
 
-      <main className="mx-auto max-w-[1240px] px-8 py-10 max-sm:px-4 max-sm:py-6">
-        {!formed ? (
-          <FormationProgress
-            forms={forms}
-            name={member.name.split(" ")[0]}
-            brandName={brand.name}
-            checklists={mine.map((c) => (
-              <ClientChecklist key={c.id} c={c} actor={member.name} />
-            ))}
-          />
-        ) : view === "banking" ? (
-          <div className="mx-auto max-w-[1120px]">
-            <h1 className="mb-5 text-[24px] font-semibold tracking-[-0.02em] text-ink-900">Banking</h1>
-            <ClientBanking org={member.org} person={member.name} />
-          </div>
-        ) : view === "shares" ? (
-          <div className="mx-auto max-w-[1120px]">
-            <h1 className="mb-5 text-[24px] font-semibold tracking-[-0.02em] text-ink-900">Shares</h1>
-            <OwnerWallet org={member.org} person={member.name} />
-          </div>
-        ) : view === "wealth" && family ? (
-          <WealthPlatform family={family} mode="client" actor={member.name} actorId={member.id} />
-        ) : view === "onboarding" ? (
-          <div className="mx-auto max-w-[820px] space-y-10">
-            {mine.map((c) => (
-              <ClientChecklist key={c.id} c={c} actor={member.name} />
-            ))}
-          </div>
-        ) : view === "overview" ? (
-          <div className="space-y-8">
-            <div>
-              <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-stone-500">{tenant ? `${brand.name} · client portal` : "Client portal"}</div>
-              <h1 className="mt-2 font-serif text-[32px] leading-tight text-ink-900">{member.orgName}</h1>
-              <p className="mt-1 text-[14px] text-stone-600">Your structure, documents and conversations in one place.</p>
+  if (!formed)
+    return (
+      <div style={brandVars(brand) as React.CSSProperties}>
+        <div className="ws ws-bridge ws-portal min-h-dvh bg-d-bg">
+          <FamilyShell
+            brand={brand}
+            tenant={!!tenant}
+            person={member.name}
+            org={member.orgName}
+            rooms={[]}
+            view="overview"
+            onView={() => {}}
+            wealthPage="overview"
+            onWealthPage={() => {}}
+            alerts={[]}
+          >
+            <FormationProgress
+              forms={forms}
+              name={member.name.split(" ")[0]}
+              brandName={brand.name}
+              checklists={mine.map((c) => (
+                <ClientChecklist key={c.id} c={c} actor={member.name} />
+              ))}
+            />
+          </FamilyShell>
+        </div>
+      </div>
+    );
+
+  return (
+    <div style={brandVars(brand) as React.CSSProperties}>
+      <div className="ws ws-bridge ws-portal min-h-dvh bg-d-bg">
+        <FamilyShell
+          brand={brand}
+          tenant={!!tenant}
+          person={member.name}
+          org={member.orgName}
+          family={family ?? undefined}
+          rooms={rooms}
+          view={view}
+          onView={setTab}
+          wealthPage={wealthPage}
+          onWealthPage={setWealthPage}
+          rm={family?.rm}
+          alerts={alerts}
+        >
+          {view === "banking" ? (
+            <div className="mx-auto max-w-[1120px]">
+              <h1 className="mb-5 text-[24px] font-semibold tracking-[-0.02em] text-d-text">Banking</h1>
+              <ClientBanking org={member.org} person={member.name} />
             </div>
-            <section>
-              <h2 className="mb-3 flex items-center gap-2 text-[14px] font-semibold text-ink-900">
-                <Building2 size={15} /> Your structure
-              </h2>
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                {entities.map((e) => (
-                  <div key={e.name} className="rounded-[10px] border border-stone-200 bg-white p-4">
-                    <div className="text-[11px] text-stone-500">{e.role}</div>
-                    <div className="mt-1 text-[14px] font-semibold text-ink-900">{e.name}</div>
-                    <div className="mt-0.5 text-[12px] text-stone-600">
-                      {e.kind} · {e.where}
-                    </div>
-                  </div>
-                ))}
+          ) : view === "shares" ? (
+            <div className="mx-auto max-w-[1120px]">
+              <h1 className="mb-5 text-[24px] font-semibold tracking-[-0.02em] text-d-text">Shares</h1>
+              <OwnerWallet org={member.org} person={member.name} />
+            </div>
+          ) : view === "wealth" && family ? (
+            <WealthPlatform family={family} mode="client" actor={member.name} actorId={member.id} page={wealthPage} onPage={setWealthPage} showNav={false} />
+          ) : view === "onboarding" ? (
+            <div className="mx-auto max-w-[820px] space-y-10">
+              {mine.map((c) => (
+                <ClientChecklist key={c.id} c={c} actor={member.name} />
+              ))}
+            </div>
+          ) : view === "overview" ? (
+            <div className="space-y-8">
+              <div>
+                <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-d-text-3">{tenant ? `${brand.name} · client portal` : "Client portal"}</div>
+                <h1 className="mt-2 font-serif text-[32px] leading-tight text-d-text">{member.orgName}</h1>
+                <p className="mt-1 text-[14px] text-d-text-2">Your structure, documents and conversations in one place.</p>
               </div>
-            </section>
-            {forms.length > 0 && (
               <section>
-                <h2 className="mb-3 text-[14px] font-semibold text-ink-900">Companies with {tenant ? brand.name : "us"}</h2>
-                <div className="overflow-hidden rounded-[10px] border border-stone-200 bg-white">
-                  {forms.map((f) => (
-                    <div key={f.ref} className="flex items-center gap-4 border-b border-stone-100 px-4 py-3 last:border-0 text-[13px]">
-                      <span className="flex-1 font-medium text-ink-900">{f.company}</span>
-                      <span className="text-stone-500">{jName(f.jurisdiction)}</span>
-                      <span className="text-stone-500">{f.ref}</span>
-                      <span className="font-medium text-ink-900">{f.stage}</span>
+                <h2 className="mb-3 flex items-center gap-2 text-[14px] font-semibold text-d-text">
+                  <Building2 size={15} /> Your structure
+                </h2>
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  {entities.map((e) => (
+                    <div key={e.name} className="rounded-[10px] border border-d-line bg-d-surface p-4">
+                      <div className="text-[11px] text-d-text-3">{e.role}</div>
+                      <div className="mt-1 text-[14px] font-semibold text-d-text">{e.name}</div>
+                      <div className="mt-0.5 text-[12px] text-d-text-2">
+                        {e.kind} · {e.where}
+                      </div>
                     </div>
                   ))}
                 </div>
-                <Link href="/incorporate" className="mt-3 inline-flex items-center gap-1 text-[13px] font-semibold text-ink-900 hover:underline">
-                  Form another company <ArrowRight size={13} />
-                </Link>
               </section>
-            )}
-            <section>
-              <h2 className="mb-3 flex items-center gap-2 text-[14px] font-semibold text-ink-900">
-                <Users size={15} /> Your team
-              </h2>
-              <div className="flex flex-wrap gap-2">
-                {team.map((p) => (
-                  <span key={p.id} className="rounded-full border border-stone-200 bg-white px-3 py-1.5 text-[12.5px] text-ink-900">
-                    {p.name} <span className="text-stone-500">· {p.title}</span>
-                  </span>
-                ))}
-              </div>
-            </section>
-          </div>
-        ) : view === "documents" ? (
-          <div className="overflow-hidden rounded-[10px] border border-stone-200 bg-white">
-            {entities.flatMap((e, i) =>
-              DOCS.slice(0, i === 0 ? 6 : 3).map((d) => (
-                <div key={e.name + d} className="flex items-center gap-3 border-b border-stone-100 px-4 py-3 text-[13px] last:border-0">
-                  <FileText size={15} className="text-stone-400" />
-                  <span className="flex-1 text-ink-900">{d}</span>
-                  <span className="text-stone-500">{e.name}</span>
+              {forms.length > 0 && (
+                <section>
+                  <h2 className="mb-3 text-[14px] font-semibold text-d-text">Companies with {tenant ? brand.name : "us"}</h2>
+                  <div className="overflow-hidden rounded-[10px] border border-d-line bg-d-surface">
+                    {forms.map((f) => (
+                      <div key={f.ref} className="flex items-center gap-4 border-b border-d-line-soft px-4 py-3 last:border-0 text-[13px]">
+                        <span className="flex-1 font-medium text-d-text">{f.company}</span>
+                        <span className="text-d-text-3">{jName(f.jurisdiction)}</span>
+                        <span className="text-d-text-3">{f.ref}</span>
+                        <span className="font-medium text-d-text">{f.stage}</span>
+                      </div>
+                    ))}
+                  </div>
+                  <Link href="/incorporate" className="mt-3 inline-flex items-center gap-1 text-[13px] font-semibold text-d-text hover:underline">
+                    Form another company <ArrowRight size={13} />
+                  </Link>
+                </section>
+              )}
+              <section>
+                <h2 className="mb-3 flex items-center gap-2 text-[14px] font-semibold text-d-text">
+                  <Users size={15} /> Your team
+                </h2>
+                <div className="flex flex-wrap gap-2">
+                  {team.map((p) => (
+                    <span key={p.id} className="rounded-full border border-d-line bg-d-surface px-3 py-1.5 text-[12.5px] text-d-text">
+                      {p.name} <span className="text-d-text-3">· {p.title}</span>
+                    </span>
+                  ))}
                 </div>
-              )),
-            )}
-          </div>
-        ) : (
-          <ScopedMessages accent="var(--tenant-ink)" className="h-[calc(100vh-200px)] min-h-[520px]" />
-        )}
-      </main>
+              </section>
+            </div>
+          ) : view === "documents" ? (
+            <div className="overflow-hidden rounded-[10px] border border-d-line bg-d-surface">
+              {entities.flatMap((e, i) =>
+                DOCS.slice(0, i === 0 ? 6 : 3).map((d) => (
+                  <div key={e.name + d} className="flex items-center gap-3 border-b border-d-line-soft px-4 py-3 text-[13px] last:border-0">
+                    <FileText size={15} className="text-d-text-3" />
+                    <span className="flex-1 text-d-text">{d}</span>
+                    <span className="text-d-text-3">{e.name}</span>
+                  </div>
+                )),
+              )}
+            </div>
+          ) : (
+            <ScopedMessages accent="var(--tenant-ink)" className="h-[calc(100dvh-140px)] min-h-[520px]" />
+          )}
+        </FamilyShell>
+      </div>
     </div>
   );
 }
@@ -249,9 +251,9 @@ function FormationProgress({ forms, name, brandName, checklists }: { forms: Form
   return (
     <div className="space-y-10">
       <div>
-        <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-stone-500">Corporate Solution · {brandName}</div>
-        <h1 className="mt-2 font-serif text-[30px] leading-tight text-ink-900">Welcome, {name}.</h1>
-        <p className="mt-2 max-w-[520px] text-[14px] text-stone-600">
+        <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-d-text-3">Corporate Solution · {brandName}</div>
+        <h1 className="mt-2 font-serif text-[30px] leading-tight text-d-text">Welcome, {name}.</h1>
+        <p className="mt-2 max-w-[520px] text-[14px] text-d-text-2">
           {f ? `${f.company} is being formed. Your client portal opens as soon as the company is incorporated.` : "Start your company formation to open your client portal."}
         </p>
         {f && (
@@ -266,29 +268,29 @@ function FormationProgress({ forms, name, brandName, checklists }: { forms: Form
                     <span
                       className={cx(
                         "flex h-6 w-6 items-center justify-center rounded-full text-[11px] font-semibold",
-                        done ? "bg-ink-900 text-white" : now ? "border-2 border-ink-900 text-ink-900" : "border border-stone-300 text-stone-400",
+                        done ? "bg-ink-900 text-white" : now ? "border-2 border-ink-900 text-d-text" : "border border-d-line-strong text-d-text-3",
                       )}
                     >
                       {done ? <Check size={12} strokeWidth={3} /> : i + 1}
                     </span>
-                    {i < STAGES.length - 1 && <span className={cx("w-px flex-1", done ? "bg-ink-900" : "bg-stone-200")} style={{ minHeight: 22 }} />}
+                    {i < STAGES.length - 1 && <span className={cx("w-px flex-1", done ? "bg-ink-900" : "bg-d-line")} style={{ minHeight: 22 }} />}
                   </div>
                   <div className="pb-5">
-                    <div className={cx("text-[14px]", now ? "font-semibold text-ink-900" : done ? "text-ink-900" : "text-stone-500")}>{s}</div>
-                    {now && <div className="text-[12px] text-stone-500">In progress · submitted {when(f.submitted)}</div>}
+                    <div className={cx("text-[14px]", now ? "font-semibold text-d-text" : done ? "text-d-text" : "text-d-text-3")}>{s}</div>
+                    {now && <div className="text-[12px] text-d-text-3">In progress · submitted {when(f.submitted)}</div>}
                   </div>
                 </li>
               );
             })}
           </ol>
         )}
-        <Link href="/incorporate" className="mt-2 inline-flex items-center gap-1 text-[13px] font-semibold text-ink-900 hover:underline">
+        <Link href="/incorporate" className="mt-2 inline-flex items-center gap-1 text-[13px] font-semibold text-d-text hover:underline">
           {f ? "Review your application" : "Start your application"} <ArrowRight size={13} />
         </Link>
       </div>
       {checklists.length > 0 && <div className="space-y-8">{checklists}</div>}
       <div>
-        <div className="mb-2 text-[13px] font-semibold text-ink-900">Messages</div>
+        <div className="mb-2 text-[13px] font-semibold text-d-text">Messages</div>
         <ScopedMessages accent="var(--tenant-ink)" className="h-[560px]" />
       </div>
     </div>

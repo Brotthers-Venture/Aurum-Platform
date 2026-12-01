@@ -1,11 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ArrowRight, BellRing } from "lucide-react";
 import { cx } from "@/components/ui";
 import { AreaChart, Bar, Panel, SampleTag, Seg, useCountUp, useWealth } from "./ui";
 import { Honeycomb } from "./Honeycomb";
-import { REPORT_LABEL, WATCH, money, pct, sampleSeries, shortDate, signed } from "@/lib/wealth";
+import { REPORT_LABEL, WATCH, loadTodos, money, pct, sampleSeries, shortDate, signed, type Todo } from "@/lib/wealth";
 
 const PERIODS = ["1M", "3M", "YTD", "1Y", "3Y", "All"] as const;
 type Period = (typeof PERIODS)[number];
@@ -40,6 +40,17 @@ export function Overview() {
   const alerts = (WATCH[f.id] ?? []).filter((w) => w.state === "triggered");
 
   const shown = useCountUp(t.net);
+  // the reader's own clock decides the greeting, and their open to-dos come from the shared list; both after hydration
+  const [hour, setHour] = useState<number | null>(null);
+  const [mine, setMine] = useState<Todo[]>([]);
+  const me = f.people.find((p) => p.memberId === actorId)?.name;
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- client-only values
+    setHour(new Date().getHours());
+    setMine(loadTodos().filter((x) => x.family === f.id && !x.done && (mode === "client" ? x.owner === me : true)));
+  }, [f.id, me, mode]);
+  const greeting = hour === null ? "Welcome" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+  const next = f.obligations.find((o) => o.amt !== 0 && o.confirmed);
   const first = f.people.find((p) => p.memberId === actorId)?.name.split(" ")[0];
   const span = { "1M": 30, "3M": 91, YTD: 328, "1Y": 365, "3Y": 1095, All: 2555 }[period];
   const pointLabel = (i: number) => {
@@ -52,7 +63,7 @@ export function Overview() {
       <section className="rise grid items-end gap-6 lg:grid-cols-[minmax(0,1fr)_auto]">
         <div>
           <p className="text-[14px] text-d-text-2">
-            {mode === "client" && first ? `Good evening, ${first}. Here is where ${f.name.replace(" Family", "")} wealth stands.` : `${f.name} — consolidated net worth`}
+            {mode === "client" && first ? `${greeting}, ${first}. Here is where ${f.name.replace(" Family", "")} wealth stands.` : `${f.name} — consolidated net worth`}
           </p>
           <div className="fig mt-3 text-[64px] leading-[0.95] text-d-text max-sm:text-[42px]">{money(shown, ccy, 2)}</div>
           <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13.5px]">
@@ -80,6 +91,33 @@ export function Overview() {
           ))}
         </dl>
       </section>
+
+      {mode === "client" && (mine.length > 0 || next) && (
+        <section aria-label="For your attention" className="rise flex flex-wrap items-stretch overflow-hidden rounded-[10px] border border-d-line bg-d-surface">
+          {mine.slice(0, 2).map((x) => (
+            <button
+              key={x.id}
+              onClick={() => (x.asset ? open(x.asset) : go("todos"))}
+              className="flex min-w-[240px] flex-1 flex-col justify-start border-r border-d-line px-4 py-3 text-left hover:bg-d-raise max-md:border-b max-md:border-r-0"
+            >
+              <span className="flex items-center gap-2 text-[11.5px] text-d-text-3">
+                <span aria-hidden className="h-1.5 w-1.5 rounded-full" style={{ background: "var(--tenant-accent)" }} />
+                Needs you{x.due ? ` · by ${shortDate(x.due).replace(/, \d{4}$/, "")}` : ""}
+              </span>
+              <span className="mt-1 block text-[13px] leading-snug text-d-text">{x.text}</span>
+            </button>
+          ))}
+          {next && (
+            <button onClick={() => go("liquidity")} className="flex min-w-[240px] flex-1 flex-col justify-start px-4 py-3 text-left hover:bg-d-raise">
+              <span className="text-[11.5px] text-d-text-3">Next confirmed cash movement · {shortDate(next.date).replace(/, \d{4}$/, "")}</span>
+              <span className="mt-1 flex items-baseline justify-between gap-3 text-[13px] text-d-text">
+                <span className="truncate">{next.what}</span>
+                <b className={cx("shrink-0 font-semibold tabular-nums", next.amt > 0 ? "text-d-pos" : "text-d-text")}>{signed(m(next.amt, 2), next.amt)}</b>
+              </span>
+            </button>
+          )}
+        </section>
+      )}
 
       <Panel
         title="Net worth over time"
