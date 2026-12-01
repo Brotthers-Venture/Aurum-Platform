@@ -52,6 +52,8 @@ type Node = {
   open?: () => void;
   /** navigates on click */
   href?: string;
+  /** shown only (a solution in construction): no hover light, no click */
+  inert?: boolean;
 };
 
 /** Theme token for the light hover fill of Aurum-level cells (also used as a sentinel below). */
@@ -130,26 +132,29 @@ export function AdminHub({ variation = "ambient", animate = false, quiet = false
   if (level.kind === "root") {
     ringShown = revealed;
     nodes = solutions
-      .filter((s) => allows(allow, s.id, s.live))
+      .filter((s) => (s.construction ? brand.kind !== "mfo" : allows(allow, s.id, s.live)))
       .map((s) => ({
         id: s.id,
         slot: s.slot,
         label: s.lines,
-        sub: s.prototype
-          ? "Prototype"
-          : !s.live
-            ? "Coming soon"
-            : s.id === "fund"
-              ? `${gps.length} GPs`
-              : s.id === "blockchain"
-                ? `${TOKENS.filter((t) => t.status === "Live").length} companies live`
-                : s.id === "offering"
-                  ? `${OFFERINGS.filter((o) => o.status !== "Preparing" && o.status !== "Closed").length} open offerings`
-                  : `${formations.filter((f) => f.stage !== "Post-formation").length} in progress`,
-        subTone: s.live ? "accent" : "muted",
-        outline: s.live,
-        // The six solutions are the deepest the hub opens: a click goes to the solution's page.
-        href: s.href,
+        sub: s.construction
+          ? "In construction"
+          : s.prototype
+            ? "Prototype"
+            : !s.live
+              ? "Coming soon"
+              : s.id === "fund"
+                ? `${gps.length} GPs`
+                : s.id === "blockchain"
+                  ? `${TOKENS.filter((t) => t.status === "Live").length} companies live`
+                  : s.id === "offering"
+                    ? `${OFFERINGS.filter((o) => o.status !== "Preparing" && o.status !== "Closed").length} open offerings`
+                    : `${formations.filter((f) => f.stage !== "Post-formation").length} in progress`,
+        subTone: s.live && !s.construction ? "accent" : "muted",
+        outline: s.live && !s.construction,
+        // The six solutions are the deepest the hub opens: a click goes to the solution's page. One in construction is an element only.
+        href: s.construction ? undefined : s.href,
+        inert: s.construction,
       }));
     center = <MarkCenter expanded={revealed} />;
   } else if (level.kind === "fund") {
@@ -349,11 +354,12 @@ export function AdminHub({ variation = "ambient", animate = false, quiet = false
               <g
                 key={n.id}
                 className={animateRing ? "hex-enter-late" : "hex-cell"}
-                style={{ ...style, cursor: "pointer" }}
-                role="link"
-                tabIndex={ringShown ? 0 : -1}
+                style={{ ...style, cursor: n.inert ? "default" : "pointer" }}
+                role={n.inert ? "img" : "link"}
+                tabIndex={ringShown && !n.inert ? 0 : -1}
                 aria-label={`${n.label.filter(Boolean).join(" ")} — ${n.sub}`}
                 onMouseEnter={() => {
+                  if (n.inert) return;
                   setActive(n.id);
                   hoverNode.current = n;
                   restartDwell();
@@ -426,7 +432,7 @@ export function AdminHub({ variation = "ambient", animate = false, quiet = false
                     fontWeight={500}
                     letterSpacing="0.01em"
                     className="eco-t-sub tabular-nums"
-                    opacity={n.sub === "Coming soon" ? 0.8 : 1}
+                    opacity={n.sub === "Coming soon" || n.inert ? 0.8 : 1}
                     fill={
                       on && (n.accent ?? accent) !== CREAM
                         ? "rgba(255,255,255,0.72)"

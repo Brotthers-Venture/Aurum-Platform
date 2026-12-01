@@ -245,9 +245,11 @@ export function canInvite(inviter: Member | undefined, invitee: Member, h: HexaI
  * Multi-Family Office, with its Hexa rooms; the platform's own firm runs them all. (A GP works in its own workspace.)
  */
 const SOLUTION_IDS: HexaId[] = ["fund", "corporate", "multi-family", "offering", "blockchain", "banking"];
+/** Solutions in construction: shown on the hub image only, with no page, menu entry or door for anyone. */
+export const IN_CONSTRUCTION: HexaId[] = ["blockchain", "banking"];
 export function withinUmbrella(allow: HexaId[] | "all", kind: "firm" | "mfo" | undefined): HexaId[] | "all" {
-  if (kind !== "mfo") return allow;
-  const all = allow === "all" ? HEXAS.map((h) => h.id) : allow;
+  const all = (allow === "all" ? HEXAS.map((h) => h.id) : allow).filter((id) => !IN_CONSTRUCTION.includes(id));
+  if (kind !== "mfo") return all;
   return all.filter((id) => !SOLUTION_IDS.includes(id) || id === "multi-family");
 }
 

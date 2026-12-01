@@ -6,6 +6,8 @@ export type Solution = {
   live: boolean;
   /** shown as a prototype on the hub: simulated, not connected to real providers */
   prototype?: boolean;
+  /** shown on the hub as an element only, labelled "In construction": no page, menu entry, door or client tab */
+  construction?: boolean;
   /** position in the ring around Client Portal, clockwise from upper-right */
   slot: "ne" | "e" | "se" | "sw" | "w" | "nw";
   summary: string;
@@ -40,6 +42,7 @@ export const solutions: Solution[] = [
     href: "/admin/banking",
     live: true,
     prototype: true,
+    construction: true,
     slot: "se",
     summary: "Accounts opened in each client entity’s name at a partner bank, cash across every entity, and payments with client approval and callback-verified payees.",
     modules: ["Cash position", "Accounts", "Payments and approvals", "Payee verification", "Reconciliation", "Approval policies"],
@@ -51,6 +54,7 @@ export const solutions: Solution[] = [
     href: "/admin/blockchain",
     live: true,
     prototype: true,
+    construction: true,
     slot: "sw",
     summary:
       "Tokenized share registers for the companies we form and administer: owners hold their shares in their own wallets, every transfer checked against the company’s rules.",
@@ -79,3 +83,7 @@ export const solutions: Solution[] = [
 ];
 
 export const solutionById = (id: string) => solutions.find((s) => s.id === id);
+
+/** Solutions open to clients and GPs today (Banking and Blockchain are in construction). */
+export const openSolutions = solutions.filter((s) => !s.construction);
+export const inConstruction = (id: string) => solutions.some((s) => s.id === id && s.construction);

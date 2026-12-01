@@ -9,7 +9,7 @@
  *   Solutions  one per solution, for people who enter a solution directly
  */
 import { gps } from "@/lib/gps";
-import { solutions } from "@/lib/solutions";
+import { openSolutions as solutions } from "@/lib/solutions";
 import type { Brand, LoginBackdrop } from "@/lib/brand";
 
 export type EntranceBackdrop = LoginBackdrop;

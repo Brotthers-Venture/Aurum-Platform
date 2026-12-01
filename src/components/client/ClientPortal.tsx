@@ -19,6 +19,7 @@ import { OwnerWallet } from "@/components/blockchain/OwnerWallet";
 import { ClientBanking } from "@/components/banking/ClientBanking";
 import { ENTITIES } from "@/lib/banking/data";
 import { TOKENS } from "@/lib/blockchain/data";
+import { inConstruction } from "@/lib/solutions";
 import { ClientChecklist, useChecklists } from "@/components/onboarding/Checklist";
 
 const when = (iso: string) => new Date(`${iso.slice(0, 10)}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
@@ -80,8 +81,9 @@ export function ClientPortal() {
   const openLists = mine.filter((l) => progress(l).open > 0);
   // Banking and Shares come from solutions only the platform's own firm runs; a family-office tenant's families don't get them
   const firmOnly = brand.kind !== "mfo";
-  const hasShares = firmOnly && TOKENS.some((t) => t.clientOrg === member.org && t.status === "Live");
-  const hasBanking = firmOnly && ENTITIES.some((e) => e.clientOrg === member.org);
+  // Blockchain and Banking are in construction: no Shares or Banking tab for any client yet.
+  const hasShares = !inConstruction("blockchain") && firmOnly && TOKENS.some((t) => t.clientOrg === member.org && t.status === "Live");
+  const hasBanking = !inConstruction("banking") && firmOnly && ENTITIES.some((e) => e.clientOrg === member.org);
   const view = tab === "wealth" && !family ? "overview" : tab === "shares" && !hasShares ? "overview" : tab === "banking" && !hasBanking ? "overview" : tab;
   const entities = [
     ...(FAMILY_ENTITIES[member.org] ?? []),
