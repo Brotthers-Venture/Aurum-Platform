@@ -5,6 +5,8 @@ import Link from "next/link";
 import { ArrowLeft, Check, CircleAlert, CircleCheck, ImageUp, X } from "lucide-react";
 import { Button, ButtonLink, cx } from "@/components/ui";
 import { contrast, inkFor } from "@/lib/gps";
+import { createOrg, readImage } from "@/lib/orgs-store";
+import { useDesk } from "@/lib/desk";
 
 const input =
   "h-10 w-full rounded-[3px] border border-stone-300 bg-white px-3 text-[13px] text-ink-900 placeholder:text-stone-400 focus:border-ink-900 focus:outline-none focus:ring-1 focus:ring-ink-900";
@@ -106,9 +108,13 @@ function LogoDrop({
                 const f = e.target.files?.[0];
                 if (!f) return;
                 if (!["image/svg+xml", "image/png"].includes(f.type)) return setProblem("Use SVG or PNG.");
-                if (f.size > 2 * 1024 * 1024) return setProblem("Maximum 2 MB.");
+                // stored with the GP's record, so kept small
+                if (f.size > 400 * 1024) return setProblem("Maximum 400 KB.");
                 setProblem(null);
-                onChange({ url: URL.createObjectURL(f), name: f.name, kb: Math.round(f.size / 1024) });
+                void readImage(f).then(
+                  (url) => onChange({ url, name: f.name, kb: Math.round(f.size / 1024) }),
+                  (e: Error) => setProblem(e.message),
+                );
               }}
             />
           </label>
@@ -164,9 +170,12 @@ function HeroDrop({ value, onChange, tint }: { value: Logo; onChange: (l: Logo) 
                 const f = e.target.files?.[0];
                 if (!f) return;
                 if (!["image/jpeg", "image/png", "image/webp"].includes(f.type)) return setProblem("Use JPG, PNG or WebP.");
-                if (f.size > 8 * 1024 * 1024) return setProblem("Maximum 8 MB.");
+                if (f.size > 900 * 1024) return setProblem("Maximum 900 KB.");
                 setProblem(null);
-                onChange({ url: URL.createObjectURL(f), name: f.name, kb: Math.round(f.size / 1024) });
+                void readImage(f, 900).then(
+                  (url) => onChange({ url, name: f.name, kb: Math.round(f.size / 1024) }),
+                  (e: Error) => setProblem(e.message),
+                );
               }}
             />
           </label>
@@ -225,6 +234,10 @@ export function NewGpForm() {
   const [customDomain, setCustomDomain] = useState("");
   const [submitted, setSubmitted] = useState(false);
   const [showErrors, setShowErrors] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  // Signed in to the shared database: the GP is saved there. In the demo, the form only shows what would happen.
+  const live = useDesk().mode === "live";
 
   const shown = displayTouched ? display : displayFrom(legal);
   const slug = subdomain || slugFrom(shown);
@@ -281,12 +294,16 @@ export function NewGpForm() {
             ))}
           </ol>
         </div>
-        <p className="text-center text-[12px] text-stone-500">Preview: the record is held in this session only. It is stored permanently once the database is connected.</p>
+        <p className="text-center text-[12px] text-stone-500">
+          {live
+            ? "Saved to the platform. Give the GP's people access in Access → People, with this GP as their organisation."
+            : "Preview: the record is held in this session only. Sign in to the database to save it."}
+        </p>
         <div className="flex justify-center gap-2">
           <ButtonLink href="/admin/fund/gps" variant="secondary">
             Back to GPs
           </ButtonLink>
-          <Button onClick={() => setSubmitted(false)}>Edit details</Button>
+          {!live && <Button onClick={() => setSubmitted(false)}>Edit details</Button>}
         </div>
       </div>
     );
@@ -308,10 +325,34 @@ export function NewGpForm() {
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
         <form
           className="space-y-6"
-          onSubmit={(e) => {
+          onSubmit={async (e) => {
             e.preventDefault();
             setShowErrors(true);
-            if (valid) setSubmitted(true);
+            if (!valid) return;
+            if (!live) return setSubmitted(true);
+            setSaving(true);
+            setSaveError(null);
+            const err = await createOrg({
+              id: slug,
+              kind: "gp",
+              name: shown.trim(),
+              legal_name: legal.trim(),
+              entity_type: entityType,
+              jurisdiction: jurisdiction.trim(),
+              tenant_id: null,
+              brand: { primary, secondary, logo: logoLight?.url, logoDark: logoDark?.url, hero: hero?.url },
+              details: {
+                regulatory,
+                contactName: contactName.trim(),
+                contactEmail: contactEmail.trim(),
+                emailDomain: domain,
+                portal: `${slug}.portal.aurumasset.us`,
+                customDomain: customDomain.trim() || null,
+              },
+            });
+            setSaving(false);
+            if (err) return setSaveError(err);
+            setSubmitted(true);
           }}
         >
           <Section n={1} title="Legal identity">
@@ -426,9 +467,11 @@ export function NewGpForm() {
           </Section>
 
           <div className="flex items-center justify-between">
-            <span className="text-[12px] text-stone-500">{showErrors && !valid ? "Complete the highlighted fields." : "Fields marked * are required."}</span>
-            <Button type="submit" size="lg">
-              Create GP client
+            <span className={cx("text-[12px]", saveError ? "text-negative" : "text-stone-500")}>
+              {saveError ?? (showErrors && !valid ? "Complete the highlighted fields." : "Fields marked * are required.")}
+            </span>
+            <Button type="submit" size="lg" disabled={saving}>
+              {saving ? "Saving…" : "Create GP client"}
             </Button>
           </div>
         </form>

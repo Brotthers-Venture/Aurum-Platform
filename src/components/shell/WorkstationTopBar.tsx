@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Bell, Check, ChevronDown, EllipsisVertical, LogOut, Menu as MenuIcon, Palette, Search, ShieldCheck, UserCog } from "lucide-react";
+import { Bell, Check, ChevronDown, EllipsisVertical, LogOut, Menu as MenuIcon, Palette, Search, ShieldCheck, UserCog, Users, Building2, Database } from "lucide-react";
 import { cx } from "@/components/ui";
 import { AurumLogo, AurumMark } from "@/components/brand/Logo";
 import { GlobalSearch } from "./GlobalSearch";
@@ -223,6 +223,19 @@ export function WorkstationTopBar({
             <Link href="/admin/brand" onClick={close} className={menuItem}>
               <Palette size={15} className="text-d-text-2" /> Brand & white label
             </Link>
+            {canPreview && (
+              <>
+                <Link href="/admin/people" onClick={close} className={menuItem}>
+                  <Users size={15} className="text-d-text-2" /> People
+                </Link>
+                <Link href="/admin/tenants" onClick={close} className={menuItem}>
+                  <Building2 size={15} className="text-d-text-2" /> Tenants
+                </Link>
+                <Link href="/admin/database" onClick={close} className={menuItem}>
+                  <Database size={15} className="text-d-text-2" /> Database
+                </Link>
+              </>
+            )}
             {moreExtra}
           </Menu>
         )}

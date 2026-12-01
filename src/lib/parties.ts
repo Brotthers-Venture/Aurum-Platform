@@ -37,7 +37,6 @@ export type Tenant = { id: string; name: string; brandPreset: string };
 export const TENANTS: Tenant[] = [
   { id: "northbridge", name: "Northbridge Fiduciary Partners", brandPreset: "northbridge" },
   { id: "halcyon", name: "Halcyon Family Office", brandPreset: "halcyon" },
-  { id: "mapahex", name: "Mapahex", brandPreset: "mapahex" },
 ];
 
 export type Member = {

@@ -7,6 +7,7 @@ import { cx } from "@/components/ui";
 import { usePreviewRole } from "@/components/admin/PreviewRole";
 import { ScopedMessages } from "@/components/comms/ScopedMessages";
 import { AURUM, PRESETS, brandVars, type Brand } from "@/lib/brand";
+import { useBrand } from "@/components/brand/BrandProvider";
 import { STAGES, jurisdictions, type Formation } from "@/lib/formation";
 import { TENANTS, clientFormations, isOnboardedClient } from "@/lib/parties";
 import { people as commsPeople } from "@/lib/comms";
@@ -52,7 +53,8 @@ const DOCS = [
  * see the tenant's brand (B2B2C); Aurum's direct clients see Aurum's.
  */
 export function ClientPortal() {
-  const { member } = usePreviewRole();
+  const { member, signedIn } = usePreviewRole();
+  const pageBrand = useBrand().brand;
   const [tab, setTab] = useState<"overview" | "documents" | "messages" | "wealth" | "onboarding" | "shares" | "banking">("wealth");
   const [wealthPage, setWealthPage] = useState<WealthPageId>("overview");
   const lists = useChecklists() ?? [];
@@ -72,7 +74,8 @@ export function ClientPortal() {
     );
 
   const tenant = member.tenantId ? TENANTS.find((t) => t.id === member.tenantId) : undefined;
-  const brand: Brand = tenant ? (PRESETS.find((p) => p.id === tenant.brandPreset) ?? AURUM) : AURUM;
+  // A tenant created on the platform: its brand is already on the page (set at sign-in).
+  const brand: Brand = tenant ? (PRESETS.find((p) => p.id === tenant.brandPreset) ?? AURUM) : member.tenantId && signedIn ? pageBrand : AURUM;
   const formed = isOnboardedClient(member.org);
   const forms = clientFormations(member.org);
   const team = commsPeople.filter((p) => p.org === member.org);

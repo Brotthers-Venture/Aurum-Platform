@@ -8,6 +8,7 @@ import { PRESETS } from "@/lib/brand";
 import type { HexaId } from "@/lib/hexa";
 import { liveSession, type LiveProfile } from "@/lib/live";
 import { useBrand } from "@/components/brand/BrandProvider";
+import { brandFromOrg, getOrg } from "@/lib/orgs-store";
 
 type Ctx = {
   role: RoleId;
@@ -84,10 +85,21 @@ export function PreviewRoleProvider({ children }: { children: ReactNode }) {
       if (s.mode !== "live") return;
       const m = memberFromProfile(s.profile);
       setSignedIn(m);
-      // A multi-family office's people and its families see the platform in the tenant's brand.
-      const tenant = TENANTS.find((t) => t.id === (m.party === "tenant" ? m.org : m.tenantId));
+      // A multi-family office's people and its families see the platform in the tenant's brand: a sample tenant's preset,
+      // or the brand entered when the tenant was onboarded.
+      const tenantId = m.party === "tenant" ? m.org : m.tenantId;
+      const tenant = TENANTS.find((t) => t.id === tenantId);
       const b = tenant && PRESETS.find((x) => x.id === tenant.brandPreset);
       if (b) preview(b);
+      else if (tenantId)
+        void getOrg(tenantId).then((o) => {
+          if (o) preview(brandFromOrg(o));
+        });
+      // The organisation's own name, when it was created on the platform.
+      if (m.org && m.org === m.orgName)
+        void getOrg(m.org).then((o) => {
+          if (o) setSignedIn((cur) => (cur ? { ...cur, orgName: o.name } : cur));
+        });
     });
   }, [preview]);
 
