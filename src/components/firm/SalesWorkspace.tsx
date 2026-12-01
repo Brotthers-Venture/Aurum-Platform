@@ -5,14 +5,38 @@ import { CalendarClock, Mail, MessageSquareText, Phone, Plus, Users, X } from "l
 import { cx } from "@/components/ui";
 import { money } from "@/lib/format";
 import { FIRM } from "@/lib/firm-colors";
+import { useSolutions } from "@/components/shell/useSolutions";
 import { solutions } from "@/lib/solutions";
 import { PROBABILITY, STAGES, activities as seedActivities, deals as seedDeals, isOpenDeal, weighted, type Activity, type Deal, type Stage } from "@/lib/sales";
-import { ActionButton, Card, GhostButton, Initials, Kpi, ModuleHeader, ModuleTabs, Pill, Toast, daysUntil, field, fieldLabel, fmtDate, fmtShort, td, th, useTab, useToast } from "./kit";
+import {
+  ActionButton,
+  Card,
+  GhostButton,
+  Initials,
+  Kpi,
+  ModuleHeader,
+  ModuleTabs,
+  Pill,
+  Toast,
+  daysUntil,
+  field,
+  fieldLabel,
+  fmtDate,
+  fmtShort,
+  td,
+  th,
+  useTab,
+  useToast,
+} from "./kit";
 
 const C = FIRM.sales;
 export type SalesTab = "pipeline" | "leads" | "proposals" | "forecast" | "activities" | "new";
 const usd = (n: number) => money(n, "USD");
-const solName = (id: string) => solutions.find((s) => s.id === id)?.name.replace(" Solution", "").replace("Multi-Family Office", "Multi-Family") ?? id;
+const solName = (id: string) =>
+  solutions
+    .find((s) => s.id === id)
+    ?.name.replace(" Solution", "")
+    .replace("Multi-Family Office", "Multi-Family") ?? id;
 const OPEN_STAGES: Stage[] = ["Lead", "Qualified", "Proposal", "Negotiation", "Won"];
 const kindIcon = { Call: Phone, Meeting: Users, Email: Mail, Proposal: MessageSquareText, Note: MessageSquareText };
 
@@ -110,7 +134,10 @@ export function SalesWorkspace({ tab: initial }: { tab: SalesTab }) {
                             <span className="text-[11px] font-normal text-stone-400"> / yr</span>
                           </div>
                           {d.nextStep && s !== "Won" && (
-                            <div className={cx("mt-2 flex items-center gap-1 text-[11px]", d.nextDate && daysUntil(d.nextDate) <= 2 ? "font-semibold" : "text-stone-500")} style={d.nextDate && daysUntil(d.nextDate) <= 2 ? { color: C } : undefined}>
+                            <div
+                              className={cx("mt-2 flex items-center gap-1 text-[11px]", d.nextDate && daysUntil(d.nextDate) <= 2 ? "font-semibold" : "text-stone-500")}
+                              style={d.nextDate && daysUntil(d.nextDate) <= 2 ? { color: C } : undefined}
+                            >
                               <CalendarClock size={11} /> {d.nextStep} · {d.nextDate && fmtShort(d.nextDate)}
                             </div>
                           )}
@@ -129,7 +156,14 @@ export function SalesWorkspace({ tab: initial }: { tab: SalesTab }) {
           <DealTable
             rows={deals.filter((d) => d.stage === "Lead")}
             onOpen={setOpenId}
-            extra={{ head: "", cell: (d) => <button onClick={(e) => (e.stopPropagation(), move(d.id, "Qualified"))} className="text-[12px] font-semibold hover:underline" style={{ color: C }}>Qualify</button> }}
+            extra={{
+              head: "",
+              cell: (d) => (
+                <button onClick={(e) => (e.stopPropagation(), move(d.id, "Qualified"))} className="text-[12px] font-semibold hover:underline" style={{ color: C }}>
+                  Qualify
+                </button>
+              ),
+            }}
           />
         )}
 
@@ -250,7 +284,9 @@ function Forecast({ deals }: { deals: Deal[] }) {
   const open = deals.filter(isOpenDeal);
   const months = [...new Set(open.map((d) => d.close.slice(0, 7)))].sort();
   const label = (m: string) => new Date(`${m}-15T12:00:00Z`).toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
-  const bySol = solutions.map((s) => ({ s, w: open.filter((d) => d.solution === s.id).reduce((t, d) => t + weighted(d), 0), n: open.filter((d) => d.solution === s.id).length })).filter((x) => x.n);
+  const bySol = solutions
+    .map((s) => ({ s, w: open.filter((d) => d.solution === s.id).reduce((t, d) => t + weighted(d), 0), n: open.filter((d) => d.solution === s.id).length }))
+    .filter((x) => x.n);
   const max = Math.max(...bySol.map((x) => x.w), 1);
   return (
     <div className="grid grid-cols-[1.3fr_1fr] gap-5">
@@ -280,7 +316,13 @@ function Forecast({ deals }: { deals: Deal[] }) {
             })}
           </tbody>
         </table>
-        <p className="px-5 py-3 text-[11px] text-stone-500">Weighted = annual fees × stage probability ({STAGES.slice(0, 4).map((s) => `${s} ${PROBABILITY[s] * 100}%`).join(", ")}).</p>
+        <p className="px-5 py-3 text-[11px] text-stone-500">
+          Weighted = annual fees × stage probability (
+          {STAGES.slice(0, 4)
+            .map((s) => `${s} ${PROBABILITY[s] * 100}%`)
+            .join(", ")}
+          ).
+        </p>
       </Card>
       <Card className="p-5">
         <div className="text-[14px] font-semibold text-ink-900">Weighted by solution</div>
@@ -304,7 +346,19 @@ function Forecast({ deals }: { deals: Deal[] }) {
   );
 }
 
-function DealDrawer({ deal, acts, onClose, onMove, onLog }: { deal: Deal; acts: Activity[]; onClose: () => void; onMove: (s: Stage) => void; onLog: (k: Activity["kind"], note: string) => void }) {
+function DealDrawer({
+  deal,
+  acts,
+  onClose,
+  onMove,
+  onLog,
+}: {
+  deal: Deal;
+  acts: Activity[];
+  onClose: () => void;
+  onMove: (s: Stage) => void;
+  onLog: (k: Activity["kind"], note: string) => void;
+}) {
   const [note, setNote] = useState("");
   const [kind, setKind] = useState<Activity["kind"]>("Call");
   const i = STAGES.indexOf(deal.stage);
@@ -354,7 +408,11 @@ function DealDrawer({ deal, acts, onClose, onMove, onLog }: { deal: Deal; acts: 
           </dl>
           {isOpenDeal(deal) && (
             <div className="flex gap-2">
-              {next && <ActionButton color={C} onClick={() => onMove(next)}>{next === "Won" ? "Mark won" : `Move to ${next}`}</ActionButton>}
+              {next && (
+                <ActionButton color={C} onClick={() => onMove(next)}>
+                  {next === "Won" ? "Mark won" : `Move to ${next}`}
+                </ActionButton>
+              )}
               <GhostButton onClick={() => onMove("Lost")}>Mark lost</GhostButton>
             </div>
           )}
@@ -406,14 +464,38 @@ function DealDrawer({ deal, acts, onClose, onMove, onLog }: { deal: Deal; acts: 
 }
 
 function NewDeal({ onClose, onSave }: { onClose: () => void; onSave: (d: Deal) => void }) {
-  const [f, setF] = useState({ account: "", contact: "", title: "", solution: "fund", arr: "", owner: "Managing Partner", source: "Referral" as Deal["source"], close: "2027-03-31" });
+  // only the solutions this firm's umbrella runs
+  const offered = useSolutions();
+  const [f, setF] = useState({
+    account: "",
+    contact: "",
+    title: "",
+    solution: "fund",
+    arr: "",
+    owner: "Managing Partner",
+    source: "Referral" as Deal["source"],
+    close: "2027-03-31",
+  });
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setF((x) => ({ ...x, [k]: e.target.value }));
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink-950/30 p-6" role="dialog" aria-modal aria-label="New deal">
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          onSave({ id: `d${Date.now()}`, account: f.account, contact: f.contact, title: f.title, solution: f.solution, stage: "Lead", arr: Number(f.arr) || 0, owner: f.owner, source: f.source, created: "2026-11-24", close: f.close, nextStep: "Intro call" });
+          onSave({
+            id: `d${Date.now()}`,
+            account: f.account,
+            contact: f.contact,
+            title: f.title,
+            solution: f.solution,
+            stage: "Lead",
+            arr: Number(f.arr) || 0,
+            owner: f.owner,
+            source: f.source,
+            created: "2026-11-24",
+            close: f.close,
+            nextStep: "Intro call",
+          });
         }}
         className="w-full max-w-[520px] space-y-4 rounded-[18px] bg-white p-6 shadow-lift"
       >
@@ -439,7 +521,7 @@ function NewDeal({ onClose, onSave }: { onClose: () => void; onSave: (d: Deal) =
           <label>
             <span className={fieldLabel}>Solution</span>
             <select value={f.solution} onChange={set("solution")} className={field}>
-              {solutions.map((s) => (
+              {offered.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.name}
                 </option>

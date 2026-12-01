@@ -240,6 +240,17 @@ export function canInvite(inviter: Member | undefined, invitee: Member, h: HexaI
   return false;
 }
 
+/**
+ * What the firm's umbrella permits, on top of each person's access. A multi-family office tenant runs one solution,
+ * Multi-Family Office, with its Hexa rooms; the platform's own firm runs them all. (A GP works in its own workspace.)
+ */
+const SOLUTION_IDS: HexaId[] = ["fund", "corporate", "multi-family", "offering", "blockchain", "banking"];
+export function withinUmbrella(allow: HexaId[] | "all", kind: "firm" | "mfo" | undefined): HexaId[] | "all" {
+  if (kind !== "mfo") return allow;
+  const all = allow === "all" ? HEXAS.map((h) => h.id) : allow;
+  return all.filter((id) => !SOLUTION_IDS.includes(id) || id === "multi-family");
+}
+
 export function hexasFrom(allow: HexaId[] | "all") {
   return allow === "all" ? HEXAS : HEXAS.filter((h) => allow.includes(h.id));
 }

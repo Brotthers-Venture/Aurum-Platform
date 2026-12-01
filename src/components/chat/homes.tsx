@@ -1,7 +1,7 @@
 "use client";
 
 import { useBrand } from "@/components/brand/BrandProvider";
-import { HEXAS } from "@/lib/hexa";
+import { HEXAS, withinUmbrella } from "@/lib/hexa";
 import { moduleName } from "@/lib/brand";
 import type { FirmId } from "@/lib/firm-colors";
 
@@ -13,7 +13,9 @@ export type Home = { id: string; name: string; color: string; href: string };
  */
 export function useHomes(): Home[] {
   const { brand } = useBrand();
-  return HEXAS.filter((h) => h.id !== "communication").map((h) => ({
+  // only the rooms and solutions this firm's umbrella runs
+  const ok = withinUmbrella("all", brand.kind);
+  return HEXAS.filter((h) => h.id !== "communication" && (ok === "all" || ok.includes(h.id))).map((h) => ({
     id: h.id,
     name: h.firm ? moduleName(brand, h.firm as FirmId) : h.name,
     color: h.color,

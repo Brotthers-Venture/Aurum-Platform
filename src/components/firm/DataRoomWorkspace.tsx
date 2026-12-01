@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { ArrowLeft, Download, Droplets, Eye, FileSignature, FolderClosed, Plus, Printer, X } from "lucide-react";
 import { cx } from "@/components/ui";
 import { FIRM } from "@/lib/firm-colors";
-import { solutions } from "@/lib/solutions";
+import { useSolutions } from "@/components/shell/useSolutions";
 import {
   docs as seedDocs,
   questions as seedQuestions,
@@ -386,6 +386,8 @@ export function DataRoomWorkspace({ tab: initial }: { tab: DataRoomTab }) {
 }
 
 function NewRoom({ onClose, onSave }: { onClose: () => void; onSave: (r: Room, t?: RoomTemplate) => void }) {
+  // only the solutions this firm's umbrella runs
+  const offered = useSolutions();
   const [template, setTemplate] = useState<RoomTemplate | null | undefined>(undefined);
   const [peek, setPeek] = useState<string | null>(null);
   const [f, setF] = useState({
@@ -527,7 +529,7 @@ function NewRoom({ onClose, onSave }: { onClose: () => void; onSave: (r: Room, t
           <label>
             <span className={fieldLabel}>Solution</span>
             <select value={f.solution} onChange={set("solution")} className={field}>
-              {solutions.map((s) => (
+              {offered.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.name}
                 </option>

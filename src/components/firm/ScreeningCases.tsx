@@ -46,7 +46,7 @@ export function ScreeningCases({ flash }: { flash: (t: string) => void }) {
         const d = draft[c.id] ?? { decision: DECISIONS[0], note: "" };
         const mine = c.first?.by === user.name;
         return (
-          <Card key={c.id} className="p-5" >
+          <Card key={c.id} className="p-5">
             <div id={c.id} className="flex flex-wrap items-start gap-4">
               <div className="w-14 text-center">
                 <div className="num text-[22px] font-semibold text-ink-900">{c.matches[0]?.score ?? "—"}</div>
@@ -65,7 +65,10 @@ export function ScreeningCases({ flash }: { flash: (t: string) => void }) {
               </div>
               <div className="flex items-center gap-2">
                 <DiscussButton refTo={{ kind: "subscription", id: c.subscriptionId }} label={c.subject} title={`${c.subject} — screening`} />
-                <Link href={`/admin/fund/onboarding/${c.subscriptionId}`} className="inline-flex h-8 items-center gap-1 rounded-[8px] px-2 text-[12.5px] font-semibold text-ink-900 hover:bg-stone-100">
+                <Link
+                  href={`/admin/fund/onboarding/${c.subscriptionId}`}
+                  className="inline-flex h-8 items-center gap-1 rounded-[8px] px-2 text-[12.5px] font-semibold text-ink-900 hover:bg-stone-100"
+                >
                   Subscription <ArrowUpRight size={13} />
                 </Link>
               </div>
@@ -93,7 +96,10 @@ export function ScreeningCases({ flash }: { flash: (t: string) => void }) {
                         <button
                           key={x}
                           onClick={() => setDraft((m) => ({ ...m, [c.id]: { ...d, decision: x } }))}
-                          className={cx("rounded-[6px] border px-2 py-1 text-[12px]", d.decision === x ? "border-ink-900 bg-white font-semibold text-ink-900" : "border-stone-200 text-stone-600 hover:border-stone-300")}
+                          className={cx(
+                            "rounded-[6px] border px-2 py-1 text-[12px]",
+                            d.decision === x ? "border-ink-900 bg-white font-semibold text-ink-900" : "border-stone-200 text-stone-600 hover:border-stone-300",
+                          )}
                         >
                           {x}
                         </button>

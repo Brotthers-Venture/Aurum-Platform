@@ -99,7 +99,9 @@ export function ComplianceWorkspace({ tab: initial }: { tab: ComplianceTab }) {
                         return (
                           <li key={d.id} className="flex items-center gap-4 px-5 py-3">
                             <div className="w-12 text-center">
-                              <div className="text-[10px] font-bold uppercase text-stone-400">{new Date(`${d.due}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", timeZone: "UTC" })}</div>
+                              <div className="text-[10px] font-bold uppercase text-stone-400">
+                                {new Date(`${d.due}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", timeZone: "UTC" })}
+                              </div>
                               <div className="num text-[18px] font-semibold leading-none text-ink-900">{Number(d.due.slice(8))}</div>
                             </div>
                             <div className="min-w-0 flex-1">
@@ -234,7 +236,9 @@ export function ComplianceWorkspace({ tab: initial }: { tab: ComplianceTab }) {
                       {a.context} · {a.list} · raised {fmtShort(a.raised)}
                     </div>
                     {a.note && <div className="mt-1 text-[12.5px] text-stone-700">{a.note}</div>}
-                    {a.firstReviewer && a.status === "Needs review" && <div className="mt-1 text-[11.5px] text-stone-500">First review by {a.firstReviewer} · needs a second reviewer</div>}
+                    {a.firstReviewer && a.status === "Needs review" && (
+                      <div className="mt-1 text-[11.5px] text-stone-500">First review by {a.firstReviewer} · needs a second reviewer</div>
+                    )}
                   </div>
                   {a.status === "Needs review" ? (
                     <div className="flex gap-2">

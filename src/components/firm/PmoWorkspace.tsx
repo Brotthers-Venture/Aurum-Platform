@@ -5,7 +5,8 @@ import { AlertCircle, CheckCircle2, Clock3, FileText, Hash, LayoutList, ListChec
 import Link from "next/link";
 import { cx } from "@/components/ui";
 import { FIRM } from "@/lib/firm-colors";
-import { solutionById, solutions } from "@/lib/solutions";
+import { solutionById } from "@/lib/solutions";
+import { useSolutions } from "@/components/shell/useSolutions";
 import { fmtShort, useTab } from "./kit";
 import { PlanSheet } from "./PlanSheet";
 import { PlanTree } from "./PlanTree";
@@ -217,11 +218,13 @@ const btn = "flex h-9 items-center gap-1.5 rounded-[10px] px-3 text-[12.5px] fon
 /* ───────────────────────── overview ───────────────────────── */
 
 function Overview({ plans, folders, onOpen, onNew }: { plans: Plan[]; folders: PlanFolder[]; onOpen: (id: string) => void; onNew: () => void }) {
+  // only the solutions this firm's umbrella runs
+  const offered = useSolutions();
   const all = plans.flatMap((p) => p.rows);
   const s = summary(all);
   const open = openTasks(plans);
   const week = open.filter((t) => t.days !== null && t.days >= 0 && t.days <= 7).length;
-  const bySolution = solutions.map((sol) => ({ sol, list: plans.filter((p) => p.solution === sol.id) })).filter((g) => g.list.length);
+  const bySolution = offered.map((sol) => ({ sol, list: plans.filter((p) => p.solution === sol.id) })).filter((g) => g.list.length);
   return (
     <div>
       <PageTitle

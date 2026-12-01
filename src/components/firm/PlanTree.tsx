@@ -3,7 +3,7 @@
 import { useState, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, Ellipsis, FileSpreadsheet, Folder, FolderOpen, FolderPlus, Pencil, Plus, Trash2 } from "lucide-react";
 import { cx } from "@/components/ui";
-import { solutions } from "@/lib/solutions";
+import { useSolutions } from "@/components/shell/useSolutions";
 import { blankPlan, descendants, folderPath, summary, type Plan, type PlanFolder } from "@/lib/plans";
 
 /* Project plans organised like a file cabinet: one workspace per solution, folders and subfolders
@@ -26,6 +26,8 @@ export function PlanTree({
   onChange: (d: Data) => void;
   color: string;
 }) {
+  // only the solutions this firm's umbrella runs
+  const offered = useSolutions();
   const sel = data.plans.find((p) => p.id === selected);
   const [open, setOpen] = useState<Record<string, boolean>>(() => {
     const o: Record<string, boolean> = {};
@@ -209,7 +211,7 @@ export function PlanTree({
 
   return (
     <div>
-      {solutions.map((sol) => {
+      {offered.map((sol) => {
         const key = `s:${sol.id}`;
         const isOpen = isOpenId(key);
         const n = data.plans.filter((p) => p.solution === sol.id).length;
