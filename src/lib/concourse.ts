@@ -9,7 +9,7 @@
  */
 import { capitalCalls, distributions, fundById, funds } from "@/lib/data";
 import { plans, isTopic, PLAN_TODAY } from "@/lib/plans";
-import { deadlines, courses, accessReviews } from "@/lib/compliance";
+import { deadlines } from "@/lib/compliance";
 import { invoices } from "@/lib/billing";
 import { rooms } from "@/lib/dataroom";
 import { deals } from "@/lib/sales";
@@ -112,19 +112,6 @@ export function platformDates(): CalEvent[] {
       owner: d.owner,
       href: "/admin/compliance?tab=calendar",
       done: d.status === "Filed",
-    });
-  for (const c of courses)
-    out.push({ id: `course-${c.id}`, date: c.due, title: `Training due: ${c.name}`, detail: "All staff", source: "compliance", href: "/admin/compliance?tab=training" });
-  for (const a of accessReviews)
-    out.push({
-      id: `review-${a.id}`,
-      date: a.due,
-      title: `Access review: ${a.system}`,
-      detail: `${a.users} users`,
-      source: "compliance",
-      owner: a.reviewer,
-      href: "/admin/compliance?tab=reviews",
-      done: a.status === "Complete",
     });
   for (const i of invoices)
     if (i.status !== "Draft" && i.status !== "Void")

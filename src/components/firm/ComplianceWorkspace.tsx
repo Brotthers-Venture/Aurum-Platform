@@ -76,10 +76,7 @@ export function ComplianceWorkspace({ tab: initial }: { tab: ComplianceTab }) {
           { id: "records", label: "Records" },
           { id: "communications", label: "Communications" },
           { id: "calendar", label: "Calendar", count: open.length },
-          { id: "policies", label: "Policies" },
-          { id: "training", label: "Training" },
           { id: "screening", label: "Screening", count: openCases + alerts.filter((a) => a.status === "Needs review" && !cases.some((c) => c.subject === a.subject)).length },
-          { id: "reviews", label: "Access reviews" },
           { id: "audit", label: "Audit log" },
         ]}
       />
