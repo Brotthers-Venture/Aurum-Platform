@@ -11,7 +11,7 @@ import { rememberedEmail, rememberEmail, sendPasswordLink, signInWithPassword, s
  * Real sign-in: email and password. The email is remembered on this browser and the session lasts, so a returning
  * person types only their password, or nothing at all. A link is emailed only to set or reset the password.
  */
-export function EmailLinkForm({ next, variant = "brand" }: { next: string; variant?: "brand" | "aurum" }) {
+export function EmailLinkForm({ next }: { next: string; variant?: "brand" | "aurum" }) {
   const [email, setEmail] = useState("");
   const [known, setKnown] = useState(false);
   const [password, setPassword] = useState("");
@@ -34,7 +34,7 @@ export function EmailLinkForm({ next, variant = "brand" }: { next: string; varia
       setEmail(saved);
       setKnown(true);
     }
-     
+
     if (new URLSearchParams(window.location.search).get("link") === "expired") setError("That link has expired or was opened on another device. Send a new one.");
     supabaseBrowser()
       ?.auth.getUser()
@@ -50,7 +50,7 @@ export function EmailLinkForm({ next, variant = "brand" }: { next: string; varia
         <p className="text-[14px] text-ink-900">
           Signed in as <span className="font-semibold">{session}</span>.
         </p>
-        <Button variant={variant} size="lg" className="mt-5 w-full" onClick={() => go(next)}>
+        <Button variant="door" size="lg" className="mt-5 w-full" onClick={() => go(next)}>
           Continue
         </Button>
         <button
@@ -133,7 +133,7 @@ export function EmailLinkForm({ next, variant = "brand" }: { next: string; varia
             {error}
           </p>
         )}
-        <Button type="submit" variant={variant} size="lg" className="w-full" disabled={busy}>
+        <Button type="submit" variant="door" size="lg" className="w-full" disabled={busy}>
           {busy ? "Signing in…" : "Sign in"}
         </Button>
       </form>

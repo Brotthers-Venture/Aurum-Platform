@@ -30,9 +30,15 @@ export function EntranceSignIn({ id }: { id: string }) {
   const welcome = door.org ? `Welcome to ${door.name}` : door.group === "Solutions" ? door.name : `Welcome to ${brand.legalName}`;
   return (
     <AuthShell entrance={id}>
-      <h2 className="font-serif text-[24px] leading-tight text-ink-900">{welcome}</h2>
+      <h2 className="font-serif text-[26px] leading-tight text-ink-900">Sign in</h2>
       <p className="mt-1.5 text-[13px] text-stone-500">
-        {door.group === "Investors" ? "Sign in to your investor account." : door.group === "Clients" ? "Sign in to your client portal." : `Sign in to ${door.name}.`}
+        {door.org
+          ? welcome.replace(/^Welcome to /, "To ")
+          : door.group === "Investors"
+            ? "To your investor account."
+            : door.group === "Clients"
+              ? "To your client portal."
+              : `To ${door.name}.`}
       </p>
       {supabaseConfigured ? (
         <EmailLinkForm next={door.to} />
@@ -55,7 +61,7 @@ export function EntranceSignIn({ id }: { id: string }) {
               <input type="password" autoComplete="current-password" className={inputClass} defaultValue="" />
             </Field>
             {error && <p className="text-[12.5px] text-[#9A4422]">{error}</p>}
-            <Button type="submit" variant="brand" size="lg" className="w-full">
+            <Button type="submit" variant="door" size="lg" className="w-full">
               Continue
             </Button>
           </form>

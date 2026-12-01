@@ -34,16 +34,14 @@ export default function LoginPage() {
   if (supabaseConfigured)
     return (
       <AuthShell>
-        <h2 className="font-serif text-[24px] leading-tight text-ink-900">Welcome to {brand.legalName}</h2>
-        <p className="mt-1.5 text-[13px] text-stone-500">Sign in to your account.</p>
-        <EmailLinkForm next="/admin" variant="aurum" />
+        <h2 className="font-serif text-[26px] leading-tight text-ink-900">Sign in</h2>
+        <EmailLinkForm next="/admin" />
       </AuthShell>
     );
 
   return (
     <AuthShell>
-      <h2 className="font-serif text-[24px] leading-tight text-ink-900">Welcome to {brand.legalName}</h2>
-      <p className="mt-1.5 text-[13px] text-stone-500">Sign in to your account.</p>
+      <h2 className="font-serif text-[26px] leading-tight text-ink-900">Sign in</h2>
 
       <form onSubmit={submit} className="mt-6 space-y-5" noValidate>
         <Field label="Email address">
@@ -87,7 +85,7 @@ export default function LoginPage() {
           </p>
         )}
 
-        <Button type="submit" variant="aurum" size="lg" className="w-full" disabled={busy}>
+        <Button type="submit" variant="door" size="lg" className="w-full" disabled={busy}>
           {busy ? "Verifying…" : "Continue"}
         </Button>
       </form>

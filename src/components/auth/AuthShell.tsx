@@ -3,9 +3,8 @@
 import Image from "next/image";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { AurumLogo } from "@/components/brand/Logo";
+import { AurumLogo, markPath } from "@/components/brand/Logo";
 import { LoginStage } from "./LoginStage";
-import { BrandField } from "./BrandField";
 import { useTheme } from "@/components/shell/ThemeProvider";
 import { useBrand } from "@/components/brand/BrandProvider";
 import type { Brand } from "@/lib/brand";
@@ -16,12 +15,12 @@ export function EntranceBackdrop({
   brand,
   look,
   tone,
-  still,
   field,
 }: {
   brand: Brand;
   look: Pick<ResolvedLook, "backdrop" | "image">;
   tone: "dark" | "light";
+  /** kept for callers: every backdrop is still now */
   still?: boolean;
   /** colours for the brand field (a manager's portal uses its own) */
   field?: { ink: string; accent: string };
@@ -45,7 +44,19 @@ export function EntranceBackdrop({
       />
     );
   if (look.backdrop === "gold") return <Image src="/brand/login-bg.jpg" alt="" fill priority sizes="100vw" className="object-cover" />;
-  return <BrandField ink={field?.ink ?? brand.colors.ink} accent={field?.accent ?? brand.colors.accent} tone={tone} still={still} />;
+  // the brand field: a matte surface in the console's Obsidian (or Platinum), faintly tinted by the brand's ink
+  const ink = field?.ink ?? brand.colors.ink;
+  return (
+    <div
+      className="absolute inset-0"
+      style={{
+        background:
+          tone === "light"
+            ? `radial-gradient(110% 100% at 72% 50%, #f7f5f1 0%, color-mix(in oklab, ${ink} 5%, #ebe8e2) 75%)`
+            : `radial-gradient(110% 100% at 72% 50%, color-mix(in oklab, ${ink} 16%, #141a20) 0%, color-mix(in oklab, ${ink} 6%, #0a0d11) 75%)`,
+      }}
+    />
+  );
 }
 
 /** Kept for older callers: the firm entrance's backdrop. */
@@ -64,30 +75,27 @@ export function AuthShell({ children, entrance = "firm" }: { children: ReactNode
     <LoginStage
       sharp={look.backdrop !== "gold"}
       tone={tone}
+      emblem={look.backdrop === "field" ? { path: markPath(brand.mark), color: brand.colors.accent } : undefined}
       // the sign-in backdrop stays still: nothing should move while someone is entering a password
       background={<EntranceBackdrop brand={brand} look={look} tone={tone} still />}
       logo={<AurumLogo variant={tone === "light" ? "dark" : "white"} height={44} priority />}
       statement={
         <>
-          <div className="text-[13px] font-medium text-white/80">{look.eyebrow}</div>
-          <h1 className="mt-4 font-serif text-[68px] font-normal leading-[1.02] tracking-[-0.015em] drop-shadow-[0_2px_20px_rgba(0,0,0,0.25)]">{look.headline}</h1>
-          <p className="mt-5 max-w-[440px] text-[15px] leading-relaxed text-white/80">{look.text}</p>
+          <h1 className="font-serif text-[64px] font-normal leading-[1.02] tracking-[-0.015em]">{look.headline}</h1>
+          <p className={`mt-6 max-w-[440px] text-[15px] leading-relaxed ${tone === "light" ? "text-black/65" : "text-white/70"}`}>{look.text}</p>
         </>
       }
       footer={
         <>
           <span>© 2026 {brand.legal.footer}</span>
           <span className="flex gap-6">
-            <Link href={brand.legal.privacyUrl} className="hover:text-white">
+            <Link href={brand.legal.privacyUrl} className="hover:underline underline-offset-4">
               Privacy
             </Link>
-            <Link href={brand.legal.termsUrl} className="hover:text-white">
+            <Link href={brand.legal.termsUrl} className="hover:underline underline-offset-4">
               Legal
             </Link>
-            <Link href="#" className="hover:text-white">
-              Regulatory notices
-            </Link>
-            <a href={`mailto:${brand.supportEmail}`} className="hover:text-white">
+            <a href={`mailto:${brand.supportEmail}`} className="hover:underline underline-offset-4">
               Client services
             </a>
           </span>

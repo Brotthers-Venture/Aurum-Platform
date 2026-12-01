@@ -40,7 +40,10 @@ export default function VerifyPage() {
     const digits = v.replace(/\D/g, "");
     if (digits.length > 1) {
       const next = [...code];
-      digits.slice(0, 6 - i).split("").forEach((d, k) => (next[i + k] = d));
+      digits
+        .slice(0, 6 - i)
+        .split("")
+        .forEach((d, k) => (next[i + k] = d));
       setCode(next);
       refs.current[Math.min(i + digits.length, 5)]?.focus();
       return;
