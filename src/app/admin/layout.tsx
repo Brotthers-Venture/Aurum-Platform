@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 import { PreviewNotice } from "@/components/admin/PreviewNotice";
 import { UmbrellaGate } from "@/components/admin/UmbrellaGate";
 
@@ -6,7 +6,10 @@ import { UmbrellaGate } from "@/components/admin/UmbrellaGate";
 export default function AdminLayout({ children }: { children: ReactNode }) {
   return (
     <>
-      <UmbrellaGate>{children}</UmbrellaGate>
+      {/* the gate reads the address; until it can, the page renders as it would without it */}
+      <Suspense fallback={children}>
+        <UmbrellaGate>{children}</UmbrellaGate>
+      </Suspense>
       <PreviewNotice />
     </>
   );
