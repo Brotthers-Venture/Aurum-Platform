@@ -7,7 +7,7 @@ import { Lock } from "lucide-react";
 import { AuthShell, Field, inputClass } from "@/components/auth/AuthShell";
 import { Button } from "@/components/ui";
 import { useBrand } from "@/components/brand/BrandProvider";
-import { entranceById } from "@/lib/entrances";
+import { doorOpen, entranceById } from "@/lib/entrances";
 import { EmailLinkForm } from "@/components/auth/EmailLinkForm";
 import { supabaseConfigured } from "@/lib/supabase/config";
 import { DoorHeader } from "@/components/auth/DoorChooser";
@@ -19,7 +19,8 @@ export function EntranceSignIn({ id }: { id: string }) {
   const door = entranceById(brand, id);
   const [email, setEmail] = useState("");
   const [error, setError] = useState<string | null>(null);
-  if (!door)
+  // a door the firm's solutions don't open (a client portal without Multi-Family Office) doesn't exist here
+  if (!door || !doorOpen(brand, door.id))
     return (
       <div className="flex min-h-screen items-center justify-center p-8 text-center text-[14px] text-stone-600">
         This entrance doesn’t exist.{" "}

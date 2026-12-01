@@ -6,8 +6,9 @@ import { cx } from "@/components/ui";
 import { AurumLogo, AurumMark } from "./Logo";
 import { useBrand } from "./BrandProvider";
 import { EntranceBackdrop } from "@/components/auth/AuthShell";
+import { solutions } from "@/lib/solutions";
 import { EntrancesEditor } from "./EntrancesEditor";
-import { entranceById, resolveLook } from "@/lib/entrances";
+import { doorsFor, entranceById, offeredSolutions, resolveLook } from "@/lib/entrances";
 import { gpById } from "@/lib/gps";
 import { GpLogo } from "./GpLogo";
 import { AMBIENT_MOTIONS, AURUM, MODULE_DEFAULTS, SANS, SERIF, contrast, hexOk, moduleName, type Brand } from "@/lib/brand";
@@ -226,6 +227,53 @@ export function BrandStudio() {
                 </label>
               ))}
             </div>
+          </Section>
+
+          <Section
+            title="Solutions you offer"
+            sub="These decide the doors on your sign-in page: an investor portal with Fund or Offering, a client portal with Multi-Family Office, company formation with Corporate. Your team console is always there."
+          >
+            <div className="grid gap-2 sm:grid-cols-2">
+              {solutions
+                .filter((x) => x.live)
+                .map((x) => {
+                  const on = offeredSolutions(d).some((o) => o.id === x.id);
+                  return (
+                    <label
+                      key={x.id}
+                      className={cx("flex cursor-pointer gap-3 rounded-[10px] border p-3", on ? "border-ink-900 bg-stone-25" : "border-stone-200 hover:border-stone-300")}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={on}
+                        onChange={() => {
+                          const now = offeredSolutions(d).map((o) => o.id);
+                          const next = on ? now.filter((id) => id !== x.id) : [...now, x.id];
+                          // at least one: a firm with no solutions would have only its team console
+                          if (next.length) set({ ...d, solutions: next });
+                        }}
+                        className="mt-0.5 accent-[var(--tenant-ink)]"
+                      />
+                      <span>
+                        <span className="block text-[13px] font-semibold text-ink-900">{x.name}</span>
+                        <span className="block text-[12px] text-stone-600">{x.summary}</span>
+                      </span>
+                    </label>
+                  );
+                })}
+            </div>
+            <p className="mt-3 text-[12px] text-stone-500">
+              Sign-in doors:{" "}
+              {doorsFor(d)
+                .main.map((x) => x.name)
+                .join(", ")}
+              {doorsFor(d).direct.length
+                ? `; straight to ${doorsFor(d)
+                    .direct.map((x) => x.name)
+                    .join(", ")}`
+                : ""}
+              .
+            </p>
           </Section>
 
           <Section

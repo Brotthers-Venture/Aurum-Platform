@@ -4,8 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, ArrowUpRight } from "lucide-react";
 import { useBrand } from "@/components/brand/BrandProvider";
-import { solutions } from "@/lib/solutions";
-import { cx } from "@/components/ui";
+import { doorsFor, type Door } from "@/lib/entrances";
 
 const LAST = "aurum-last-door";
 export const rememberDoor = (id: string) => {
@@ -13,8 +12,6 @@ export const rememberDoor = (id: string) => {
     window.localStorage.setItem(LAST, id);
   } catch {}
 };
-
-type Door = { id: string; name: string; who: string; href?: string };
 
 /**
  * The first step of signing in: where the person is going. The team console opens its form here; every other door
@@ -30,15 +27,7 @@ export function DoorChooser({ onTeam }: { onTeam: () => void }) {
     } catch {}
   }, []);
 
-  const main: Door[] = [
-    { id: "investor", name: "Investor portal", who: "Statements, capital calls, distributions and tax documents", href: "/enter/investor" },
-    { id: "client", name: "Client portal", who: "Entities, accounts and documents", href: "/enter/client" },
-    { id: "firm", name: "Team console", who: `For the ${brand.name} team` },
-  ];
-  const direct: Door[] = [
-    ...solutions.filter((s) => s.live).map((s) => ({ id: `solution:${s.id}`, name: s.name, who: s.summary, href: `/enter/${s.id}` })),
-    { id: "incorporate", name: "Form a new company", who: "Start an application; about fifteen minutes", href: "/incorporate" },
-  ];
+  const { main, direct } = doorsFor(brand);
   const all = [...main, ...direct];
   const lastDoor = all.find((d) => d.id === last);
   const ordered = lastDoor ? [lastDoor, ...main.filter((d) => d.id !== lastDoor.id)] : main;
@@ -87,12 +76,14 @@ export function DoorChooser({ onTeam }: { onTeam: () => void }) {
       <nav aria-label="Where to sign in" className="mt-5">
         {ordered.map((d, i) => row(d, i === 0 && lastDoor ? "Last used" : undefined))}
       </nav>
-      <details className="group/more mt-4">
-        <summary className="cursor-pointer list-none text-[12.5px] font-semibold text-stone-500 hover:text-ink-900 [&::-webkit-details-marker]:hidden">
-          <span className="inline-block transition-transform group-open/more:rotate-90">›</span> Go straight to a solution
-        </summary>
-        <div className={cx("mt-2")}>{direct.filter((d) => d.id !== lastDoor?.id).map((d) => row(d))}</div>
-      </details>
+      {direct.length > 0 && (
+        <details className="group/more mt-4">
+          <summary className="cursor-pointer list-none text-[12.5px] font-semibold text-stone-500 hover:text-ink-900 [&::-webkit-details-marker]:hidden">
+            <span className="inline-block transition-transform group-open/more:rotate-90">›</span> Go straight to a solution
+          </summary>
+          <div className="mt-2">{direct.filter((d) => d.id !== lastDoor?.id).map((d) => row(d))}</div>
+        </details>
+      )}
     </div>
   );
 }

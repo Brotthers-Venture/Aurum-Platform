@@ -144,3 +144,45 @@ export function resolveLook(b: Brand, id: string): ResolvedLook {
     gpId: door.gpId,
   };
 }
+
+/* ───────────── the doors a firm's sign-in page offers ───────────── */
+
+/** The solutions a firm offers: its own list, or every live solution when it has none set. */
+export const offeredSolutions = (b: Pick<Brand, "solutions">) => {
+  const live = solutions.filter((s) => s.live);
+  return b.solutions?.length ? live.filter((s) => b.solutions!.includes(s.id)) : live;
+};
+const offers = (b: Pick<Brand, "solutions">, id: string) => offeredSolutions(b).some((s) => s.id === id);
+
+export type Door = { id: string; name: string; who: string; href?: string };
+
+/**
+ * One rule for every firm, the platform's own and every tenant: the sign-in page offers only the doors the firm's
+ * solutions open.
+ *   Investor portal      the firm offers Fund or Offering (its clients have investors)
+ *   Client portal        the firm offers Multi-Family Office (families and their companies)
+ *   Team console         always: the firm's own staff
+ *   Straight to …        each live solution the firm offers, and company formation with Corporate
+ * A manager's own portal (a GP's address) is not a firm: its doors are its investors and its own team.
+ */
+export function doorsFor(b: Pick<Brand, "name" | "solutions">): { main: Door[]; direct: Door[] } {
+  const main: Door[] = [];
+  if (offers(b, "fund") || offers(b, "offering"))
+    main.push({ id: "investor", name: "Investor portal", who: "Statements, capital calls, distributions and tax documents", href: "/enter/investor" });
+  if (offers(b, "multi-family")) main.push({ id: "client", name: "Client portal", who: "Entities, accounts and documents", href: "/enter/client" });
+  main.push({ id: "firm", name: "Team console", who: `For the ${b.name} team` });
+  const direct: Door[] = [
+    ...offeredSolutions(b).map((s) => ({ id: `solution:${s.id}`, name: s.name, who: s.summary, href: `/enter/${s.id}` })),
+    ...(offers(b, "corporate") ? [{ id: "incorporate", name: "Form a new company", who: "Start an application; about fifteen minutes", href: "/incorporate" }] : []),
+  ];
+  return { main, direct };
+}
+
+/** Whether a door's own sign-in page belongs on this firm's platform at all. */
+export function doorOpen(b: Pick<Brand, "name" | "solutions">, id: string) {
+  const top = id.split(":")[0];
+  if (top === "investor") return offers(b, "fund") || offers(b, "offering");
+  if (top === "client") return offers(b, "multi-family");
+  if (top === "solution") return offers(b, id.split(":")[1]);
+  return true;
+}

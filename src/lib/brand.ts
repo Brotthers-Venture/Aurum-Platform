@@ -52,6 +52,12 @@ export type Brand = {
   /** each entrance's own look, by entrance id (see lib/entrances); unset doors inherit */
   entrances?: Record<string, { backdrop?: LoginBackdrop; image?: string; eyebrow?: string; headline?: string; text?: string }>;
   legal: { footer: string; privacyUrl: string; termsUrl: string };
+  /**
+   * The solutions this firm offers its clients, by solution id (see lib/solutions). They decide the doors on the
+   * sign-in page: an investor portal with Fund or Offering, a client portal only with Multi-Family Office, company
+   * formation with Corporate. Unset: every live solution, as for the platform's own firm.
+   */
+  solutions?: string[] | null;
   /** The firm as fund administrator, printed on capital call notices it issues (the GP approves; the firm signs). */
   administrator?: { entity: string; address: string; phone?: string };
 };
@@ -118,6 +124,7 @@ export const PRESETS: Brand[] = [
       backdrop: "ink",
     },
     legal: { footer: "Northbridge Fiduciary Partners · Boston, Massachusetts", privacyUrl: "#", termsUrl: "#" },
+    solutions: ["fund", "multi-family"],
   },
   {
     ...AURUM,
@@ -141,6 +148,7 @@ export const PRESETS: Brand[] = [
       backdrop: "stone",
     },
     legal: { footer: "Halcyon Corporate Services · Miami, Florida", privacyUrl: "#", termsUrl: "#" },
+    solutions: ["corporate"],
   },
 ];
 
