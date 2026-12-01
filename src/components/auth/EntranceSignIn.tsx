@@ -10,6 +10,7 @@ import { useBrand } from "@/components/brand/BrandProvider";
 import { entranceById } from "@/lib/entrances";
 import { EmailLinkForm } from "@/components/auth/EmailLinkForm";
 import { supabaseConfigured } from "@/lib/supabase/config";
+import { DoorHeader } from "@/components/auth/DoorChooser";
 
 /** Sign-in for one door (investors, clients, a client company, a solution), in that door's look. */
 export function EntranceSignIn({ id }: { id: string }) {
@@ -30,6 +31,7 @@ export function EntranceSignIn({ id }: { id: string }) {
   const welcome = door.org ? `Welcome to ${door.name}` : door.group === "Solutions" ? door.name : `Welcome to ${brand.legalName}`;
   return (
     <AuthShell entrance={id}>
+      <DoorHeader name={door.org ? door.name : door.group === "Investors" ? "Investor portal" : door.group === "Clients" ? "Client portal" : door.name} href="/login" />
       <h2 className="font-serif text-[26px] leading-tight text-ink-900">Sign in</h2>
       <p className="mt-1.5 text-[13px] text-stone-500">
         {door.org

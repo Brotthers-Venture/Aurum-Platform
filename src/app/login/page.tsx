@@ -8,6 +8,7 @@ import { Button } from "@/components/ui";
 import { useBrand } from "@/components/brand/BrandProvider";
 import { EmailLinkForm } from "@/components/auth/EmailLinkForm";
 import { supabaseConfigured } from "@/lib/supabase/config";
+import { DoorChooser, DoorHeader } from "@/components/auth/DoorChooser";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -17,6 +18,8 @@ export default function LoginPage() {
   const [show, setShow] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // first, where the person is going; the team console signs in here
+  const [team, setTeam] = useState(false);
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -31,9 +34,17 @@ export default function LoginPage() {
     setTimeout(() => router.push("/login/verify"), 450);
   }
 
+  if (!team)
+    return (
+      <AuthShell>
+        <DoorChooser onTeam={() => setTeam(true)} />
+      </AuthShell>
+    );
+
   if (supabaseConfigured)
     return (
       <AuthShell>
+        <DoorHeader name="Team console" onBack={() => setTeam(false)} />
         <h2 className="font-serif text-[26px] leading-tight text-ink-900">Sign in</h2>
         <EmailLinkForm next="/admin" />
       </AuthShell>
@@ -41,6 +52,7 @@ export default function LoginPage() {
 
   return (
     <AuthShell>
+      <DoorHeader name="Team console" onBack={() => setTeam(false)} />
       <h2 className="font-serif text-[26px] leading-tight text-ink-900">Sign in</h2>
 
       <form onSubmit={submit} className="mt-6 space-y-5" noValidate>

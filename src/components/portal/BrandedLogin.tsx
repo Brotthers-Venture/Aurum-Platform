@@ -10,6 +10,7 @@ import { EntranceBackdrop } from "@/components/auth/AuthShell";
 import { useBrand } from "@/components/brand/BrandProvider";
 import { resolveLook } from "@/lib/entrances";
 import { useTheme } from "@/components/shell/ThemeProvider";
+import { useMotionAllowed } from "@/components/auth/useMotionAllowed";
 import { brandStyle, type GpClient } from "@/lib/gps";
 
 const input =
@@ -18,6 +19,7 @@ const input =
 /** Investor sign-in on the GP's portal address, entirely in the GP's brand. */
 export function BrandedLogin({ gp }: { gp: GpClient }) {
   const router = useRouter();
+  const motion = useMotionAllowed();
   const [step, setStep] = useState<"credentials" | "code">("credentials");
   const [email, setEmail] = useState("m.calloway@callowaytrust.com");
   const [code, setCode] = useState<string[]>(Array(6).fill(""));
@@ -33,7 +35,7 @@ export function BrandedLogin({ gp }: { gp: GpClient }) {
       style={brandStyle(gp.brand)}
       sharp={look.backdrop !== "gold"}
       tone={tone}
-      background={<EntranceBackdrop brand={brand} look={look} tone={tone} still field={{ ink: gp.brand.primary, accent: gp.brand.secondary }} />}
+      background={<EntranceBackdrop brand={brand} look={look} tone={tone} still={!motion} field={{ ink: gp.brand.primary, accent: gp.brand.secondary }} />}
       logo={<GpLogo gp={gp} height={tall ? 64 : 30} tone={tone} />}
       statement={
         <>

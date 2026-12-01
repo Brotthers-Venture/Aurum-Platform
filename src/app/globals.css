@@ -1625,3 +1625,22 @@ html[data-theme="light"] .eco-stage[data-hub]::before {
     zoom: 0.34;
   }
 }
+
+/* ───────── Sign-in backdrop: the lit honeycomb. Slow, and still when motion is off or reduced ───────── */
+@keyframes lh-drift {
+  0% { transform: translate(14%, 4%); }
+  50% { transform: translate(-6%, -8%); }
+  100% { transform: translate(14%, 4%); }
+}
+@keyframes lh-twinkle {
+  0%, 100% { opacity: 0; }
+  50% { opacity: 0.9; }
+}
+.lit-honeycomb .lh-drift { animation: lh-drift 48s ease-in-out infinite; will-change: transform; }
+.lit-honeycomb .lh-twinkle { opacity: 0; animation: lh-twinkle 9s ease-in-out infinite; }
+.lit-honeycomb.is-still .lh-drift,
+.lit-honeycomb.is-still .lh-twinkle { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  .lit-honeycomb .lh-drift,
+  .lit-honeycomb .lh-twinkle { animation: none; }
+}

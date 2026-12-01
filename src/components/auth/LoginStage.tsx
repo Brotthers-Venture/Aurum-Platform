@@ -1,9 +1,9 @@
 import type { CSSProperties, ReactNode } from "react";
 
 /**
- * Sign-in entrance shared by the firm, its tenants and every GP portal, in an institutional register: a solid
- * panel in the brand's colour carries the logo and one statement; a plain white side carries the form. No glow,
- * no pattern, no motion. The panel shows a photograph instead when the door has one.
+ * Sign-in entrance shared by the firm, its tenants and every GP portal: the door's backdrop fills the screen, the
+ * logo and one statement sit on the left on a single edge with the footer, and the sign-in card, in frosted white,
+ * floats on the right over the light.
  */
 export function LoginStage({
   background,
@@ -12,35 +12,41 @@ export function LoginStage({
   footer,
   children,
   style,
+  sharp = true,
 }: {
-  /** fills the brand panel: a solid colour, or a photograph */
+  /** fills the screen: the lit honeycomb, a photograph or a colour */
   background: ReactNode;
   logo: ReactNode;
   statement?: ReactNode;
   footer?: ReactNode;
   children: ReactNode;
   style?: CSSProperties;
-  /** kept for callers; the panel is never blurred */
+  /** a photograph is softened slightly so the card and type read over it */
   sharp?: boolean;
-  /** kept for callers; the page is always light, the panel always carries white type */
+  /** kept for callers: the stage always carries white type */
   tone?: "dark" | "light";
   /** kept for callers; no longer drawn */
   emblem?: unknown;
 }) {
   return (
-    <div className="grid min-h-screen bg-white text-[#14181c] lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]" style={style}>
-      <aside className="relative isolate flex flex-col overflow-hidden px-6 py-6 text-white sm:px-12 sm:py-8 lg:px-16 lg:py-14">
-        <div className="absolute inset-0 -z-10" aria-hidden>
-          {background}
-        </div>
-        <div>{logo}</div>
-        <div className="mt-auto hidden max-w-[520px] pt-16 lg:block">{statement}</div>
-      </aside>
+    <div className="relative isolate flex min-h-screen flex-col overflow-hidden bg-[#0b0f13] text-white" style={style}>
+      <div className={sharp ? "absolute inset-0 -z-10" : "absolute inset-0 -z-10 scale-[1.06] blur-[6px]"} aria-hidden>
+        {background}
+      </div>
+      {!sharp && <div className="absolute inset-0 -z-10 bg-[linear-gradient(90deg,rgba(0,0,0,0.55),rgba(0,0,0,0.15)_60%,rgba(0,0,0,0.05))]" aria-hidden />}
 
-      <main className="flex flex-col px-6 py-10 sm:px-12 lg:px-16 lg:py-14">
-        <div className="my-auto w-full max-w-[380px] py-10 lg:ml-[8%]">{children}</div>
-        {footer && <footer className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t border-[#e4e2dd] pt-5 text-[12px] text-[#6b6f75]">{footer}</footer>}
-      </main>
+      <div className="mx-auto flex w-full max-w-[1240px] flex-1 flex-col px-6 sm:px-12">
+        <header className="pt-9">{logo}</header>
+
+        <main className="grid flex-1 grid-cols-1 items-center gap-12 py-10 lg:grid-cols-[minmax(0,1fr)_440px] lg:gap-20">
+          <div className="hidden max-w-[540px] lg:block">{statement}</div>
+          <div className="min-w-0 rounded-[18px] bg-white/[0.95] p-9 text-ink-900 shadow-[0_40px_100px_-30px_rgba(0,0,0,0.55)] ring-1 ring-white/50 backdrop-blur-2xl backdrop-saturate-150 max-sm:p-7">
+            {children}
+          </div>
+        </main>
+
+        {footer && <footer className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t border-white/12 pb-7 pt-5 text-[12px] text-white/60">{footer}</footer>}
+      </div>
     </div>
   );
 }
