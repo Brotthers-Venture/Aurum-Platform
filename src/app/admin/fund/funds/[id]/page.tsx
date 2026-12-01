@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { CurrentTerm } from "@/components/fund/EconomicsEditor";
+import { CurrentClasses, CurrentTerm } from "@/components/fund/EconomicsEditor";
 import { notFound } from "next/navigation";
 import { ArrowLeft, Download, FileText, Plus, Scale } from "lucide-react";
 import { Button, ButtonLink, KeyValue, PageHeader, Panel, Stat, StatRow, Status } from "@/components/ui";
@@ -52,6 +52,7 @@ export default async function FundDetail({ params }: { params: Promise<{ id: str
             ["Carried interest", <CurrentTerm key="carry" fundId={f.id} term="carry" />],
             ["Hurdle", <CurrentTerm key="hurdle" fundId={f.id} term="hurdle" />],
             ["Term", <CurrentTerm key="term" fundId={f.id} term="term" />],
+            ["Share classes", <CurrentClasses key="classes" fundId={f.id} />],
             ["First close", date(f.firstClose)],
             ["Final close", f.finalClose ? date(f.finalClose) : "Open"],
             ["Auditor", f.auditor],

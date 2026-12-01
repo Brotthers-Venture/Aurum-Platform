@@ -8,10 +8,31 @@
  * Kept in this browser until the database is connected, like the PMO plans and the reporting closes.
  */
 import { useSyncExternalStore } from "react";
-import { fundById, type Fund } from "@/lib/data";
+import { capitalAccounts, fundById, type Fund } from "@/lib/data";
 
-export type Terms = Pick<Fund, "managementFee" | "carry" | "hurdle" | "term" | "hurdleRate" | "carryRate">;
-export type TermKey = keyof Terms;
+/**
+ * A class of interests. Classes differ in what partners pay: a discount on the headline management fee and their
+ * own carry rate. Who qualifies is written as the LPA or the side letter states it.
+ */
+export type ShareClass = {
+  id: string;
+  name: string;
+  /** who qualifies, as written in the LPA or side letter, e.g. "First close, commitments of $10M or more" */
+  eligibility: string;
+  /** fraction off the headline management fee rate: 0.25 = a quarter off */
+  feeDiscount: number;
+  /** this class's carried interest rate */
+  carryRate: number;
+};
+
+export type Terms = Pick<Fund, "managementFee" | "carry" | "hurdle" | "term" | "hurdleRate" | "carryRate"> & {
+  /** classes of interests; the first is the standard class */
+  classes?: ShareClass[];
+  /** partner (investor id) → class id; partners not listed are in the standard class */
+  classOf?: Record<string, string>;
+};
+export type TermKey = Exclude<keyof Terms, "classes" | "classOf">;
+export type ChangeKey = TermKey | "classes" | "classOf";
 
 export const TERM_FIELDS: { key: TermKey; label: string; kind: "text" | "rate"; hint: string }[] = [
   { key: "managementFee", label: "Management fee", kind: "text", hint: "Rate and basis, e.g. 1.75% on commitments, then on invested capital" },
@@ -22,7 +43,55 @@ export const TERM_FIELDS: { key: TermKey; label: string; kind: "text" | "rate"; 
   { key: "carryRate", label: "Carry rate used in the waterfall", kind: "rate", hint: "Percent of profits" },
 ];
 
-export type Change = { key: TermKey; from: string | number; to: string | number; source: string };
+export type Change = { key: ChangeKey; from: string | number; to: string | number; source: string };
+
+export const CHANGE_LABEL = (k: ChangeKey) => (k === "classes" ? "Share classes" : k === "classOf" ? "Partners' classes" : TERM_FIELDS.find((t) => t.key === k)!.label);
+
+/** The standard class: headline fee, headline carry. Every fund has it, whether or not it has other classes. */
+export const standardClass = (t: Pick<Terms, "carryRate">): ShareClass => ({
+  id: "A",
+  name: "Class A",
+  eligibility: "All partners not in another class",
+  feeDiscount: 0,
+  carryRate: t.carryRate,
+});
+export const classesOf = (t: Terms): ShareClass[] => (t.classes?.length ? t.classes : [standardClass(t)]);
+export const classFor = (t: Terms, investorId: string): ShareClass => {
+  const cs = classesOf(t);
+  return cs.find((c) => c.id === t.classOf?.[investorId]) ?? cs[0];
+};
+
+/** The headline management fee rate, read from the fee as written ("1.75% on commitments" → 0.0175); null if none is stated. */
+export function headlineFeeRate(t: Pick<Terms, "managementFee">): number | null {
+  const m = t.managementFee.match(/(\d+(?:\.\d+)?)\s*%/);
+  return m ? Number(m[1]) / 100 : null;
+}
+
+/** Each partner's class and annual management fee at the headline rate and at their class's rate (on commitments). */
+export function feeSchedule(fundId: string, t: Terms) {
+  const base = headlineFeeRate(t);
+  const rows = capitalAccounts
+    .filter((a) => a.fundId === fundId)
+    .map((a) => {
+      const c = classFor(t, a.investorId);
+      const headline = base === null ? null : a.commitment * base;
+      const net = headline === null ? null : headline * (1 - c.feeDiscount);
+      return { investorId: a.investorId, commitment: a.commitment, cls: c, headline, net, discount: headline === null || net === null ? null : headline - net };
+    });
+  const sum = (k: "headline" | "net" | "discount") => (base === null ? null : rows.reduce((n, r) => n + (r[k] ?? 0), 0));
+  return { base, rows, headline: sum("headline"), net: sum("net"), discount: sum("discount") };
+}
+
+/** One line per class, for the change log: "Class B · 25% off the fee · 15% carry". */
+export const describeClasses = (t: Terms) =>
+  classesOf(t)
+    .map((c) => `${c.name}: ${c.feeDiscount ? `${+(c.feeDiscount * 100).toFixed(2)}% off the fee` : "headline fee"}, ${+(c.carryRate * 100).toFixed(2)}% carry`)
+    .join("; ");
+export const describeClassOf = (t: Terms, fundId: string) => {
+  const cs = classesOf(t);
+  const n = (id: string) => capitalAccounts.filter((a) => a.fundId === fundId && classFor(t, a.investorId).id === id).length;
+  return cs.map((c) => `${c.name}: ${n(c.id)} partner${n(c.id) === 1 ? "" : "s"}`).join("; ");
+};
 
 export type Version = {
   version: number;

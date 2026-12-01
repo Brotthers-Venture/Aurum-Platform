@@ -2,12 +2,31 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Check, Pencil, Scale, X } from "lucide-react";
+import { ArrowLeft, Check, Pencil, Plus, Scale, Trash2, X } from "lucide-react";
 import { Button, ButtonLink, Panel, cx } from "@/components/ui";
 import { usePreviewRole } from "@/components/admin/PreviewRole";
-import { approve, confirm, propose, reject, showTerm, TERM_FIELDS, useEconomics, type Change, type TermKey, type Terms, type Version } from "@/lib/economics";
-import { date, dateTime } from "@/lib/format";
-import type { Fund } from "@/lib/data";
+import {
+  approve,
+  CHANGE_LABEL,
+  classesOf,
+  classFor,
+  confirm,
+  describeClasses,
+  describeClassOf,
+  feeSchedule,
+  propose,
+  reject,
+  showTerm,
+  TERM_FIELDS,
+  useEconomics,
+  type Change,
+  type ShareClass,
+  type TermKey,
+  type Terms,
+  type Version,
+} from "@/lib/economics";
+import { date, dateTime, money, pct } from "@/lib/format";
+import { capitalAccounts, investorById, type Fund } from "@/lib/data";
 
 const input = "h-9 w-full rounded-[8px] border border-stone-200 bg-white px-2.5 text-[13px] text-ink-900 focus:border-ink-900 focus:outline-none";
 const today = () => new Date().toISOString().slice(0, 10);
@@ -71,6 +90,7 @@ export function EconomicsEditor({ fund: f }: { fund: Fund }) {
               </p>
             </Panel>
           )}
+          {!open && !editing && <ClassesInForce fund={f} terms={current.terms} />}
         </div>
 
         <Panel title="History">
@@ -86,7 +106,7 @@ export function EconomicsEditor({ fund: f }: { fund: Fund }) {
                   </span>
                 </div>
                 <div className="mt-0.5 text-stone-600">{v.reason}</div>
-                {v.changes.length > 0 && <div className="mt-1 text-stone-500">{v.changes.map((c) => TERM_FIELDS.find((t) => t.key === c.key)!.label).join(", ")}</div>}
+                {v.changes.length > 0 && <div className="mt-1 text-stone-500">{v.changes.map((c) => CHANGE_LABEL(c.key)).join(", ")}</div>}
                 <div className="mt-1 text-[11.5px] text-stone-500">
                   {v.version === 1
                     ? `Effective ${date(v.effective)}`
@@ -114,6 +134,14 @@ function ProposeForm({ fund: f, current, by, onDone }: { fund: Fund; current: Te
     Object.fromEntries(TERM_FIELDS.map((t) => [t.key, t.kind === "rate" ? String(+((current[t.key] as number) * 100).toFixed(4)) : String(current[t.key])])),
   );
   const [sources, setSources] = useState<Record<string, string>>({});
+  // classes are edited as percentages and stored as fractions, like the rates above
+  const [classes, setClasses] = useState(() =>
+    classesOf(current).map((c) => ({ ...c, fee: String(+(c.feeDiscount * 100).toFixed(4)), carry: String(+(c.carryRate * 100).toFixed(4)) })),
+  );
+  const [classOf, setClassOf] = useState<Record<string, string>>(() =>
+    Object.fromEntries(capitalAccounts.filter((a) => a.fundId === f.id).map((a) => [a.investorId, classFor(current, a.investorId).id])),
+  );
+  const [classSource, setClassSource] = useState("");
   const [reason, setReason] = useState("");
   const [effective, setEffective] = useState(today);
 
@@ -122,20 +150,44 @@ function ProposeForm({ fund: f, current, by, onDone }: { fund: Fund; current: Te
   const badRate = TERM_FIELDS.some(
     (t) => t.kind === "rate" && (values[t.key].trim() === "" || !Number.isFinite(Number(values[t.key])) || Number(values[t.key]) < 0 || Number(values[t.key]) > 100),
   );
-  const missingSource = changed.some((t) => !sources[t.key]?.trim());
-  const problem = !changed.length
-    ? "Change at least one term."
-    : badRate
-      ? "Waterfall rates must be between 0 and 100."
-      : missingSource
-        ? "Give the source for every term you changed."
-        : !reason.trim()
-          ? "Say why the economics are changing."
-          : null;
+  const newClasses: ShareClass[] = classes.map(({ id, name, eligibility, fee, carry }) => ({
+    id,
+    name: name.trim(),
+    eligibility: eligibility.trim(),
+    feeDiscount: Number(fee) / 100,
+    carryRate: Number(carry) / 100,
+  }));
+  const proposedTerms = (): Terms => {
+    const base = Object.fromEntries(TERM_FIELDS.map((t) => [t.key, parsed(t)])) as unknown as Terms;
+    // a single standard class with nobody moved is the same as no classes, so a fund without classes stays without
+    const plain = newClasses.length === 1 && newClasses[0].feeDiscount === 0 && newClasses[0].carryRate === base.carryRate && !current.classes;
+    return plain ? base : { ...base, classes: newClasses, classOf: Object.fromEntries(Object.entries(classOf).filter(([, c]) => c !== newClasses[0].id)) };
+  };
+  const classesChanged = describeClasses(proposedTerms()) !== describeClasses(current) || JSON.stringify(newClasses) !== JSON.stringify(classesOf(current));
+  const classOfChanged = Object.entries(classOf).some(([inv, c]) => classFor(current, inv).id !== c);
+  const badClass = classes.some((c) => !c.name.trim() || [c.fee, c.carry].some((v) => v.trim() === "" || !Number.isFinite(Number(v)) || Number(v) < 0 || Number(v) > 100));
+  const dupName = new Set(classes.map((c) => c.name.trim().toLowerCase())).size !== classes.length;
+  const missingSource = changed.some((t) => !sources[t.key]?.trim()) || ((classesChanged || classOfChanged) && !classSource.trim());
+  const problem =
+    !changed.length && !classesChanged && !classOfChanged
+      ? "Change at least one term."
+      : badRate
+        ? "Waterfall rates must be between 0 and 100."
+        : badClass
+          ? "Every class needs a name, and its discount and carry must be between 0 and 100."
+          : dupName
+            ? "Two classes have the same name."
+            : missingSource
+              ? "Give the source for every term you changed."
+              : !reason.trim()
+                ? "Say why the economics are changing."
+                : null;
 
   const send = () => {
-    const terms = Object.fromEntries(TERM_FIELDS.map((t) => [t.key, parsed(t)])) as Terms;
+    const terms = proposedTerms();
     const changes: Change[] = changed.map((t) => ({ key: t.key, from: current[t.key], to: terms[t.key], source: sources[t.key].trim() }));
+    if (classesChanged) changes.push({ key: "classes", from: describeClasses(current), to: describeClasses(terms), source: classSource.trim() });
+    if (classOfChanged) changes.push({ key: "classOf", from: describeClassOf(current, f.id), to: describeClassOf(terms, f.id), source: classSource.trim() });
     propose(f.id, { terms, changes, reason: reason.trim(), effective, preparedBy: by });
     onDone();
   };
@@ -176,6 +228,18 @@ function ProposeForm({ fund: f, current, by, onDone }: { fund: Fund; current: Te
             </div>
           );
         })}
+
+        <ClassEditor
+          fundId={f.id}
+          classes={classes}
+          setClasses={setClasses}
+          classOf={classOf}
+          setClassOf={setClassOf}
+          source={classSource}
+          setSource={setClassSource}
+          changed={classesChanged || classOfChanged}
+          headlineCarry={Number(values.carryRate)}
+        />
 
         <div className="grid gap-x-4 gap-y-1.5 border-t border-stone-100 pt-4 sm:grid-cols-[200px_minmax(0,1fr)]">
           <label htmlFor="econ-reason" className="pt-2 text-[12.5px] font-semibold text-ink-900">
@@ -263,15 +327,18 @@ function Decision({ fund: f, v, current }: { fund: Fund; v: Version; current: Te
           <tbody>
             {v.changes.map((c) => (
               <tr key={c.key} className="border-b border-stone-100 align-top">
-                <td className="py-2.5 pr-3 font-semibold text-ink-900">{TERM_FIELDS.find((t) => t.key === c.key)!.label}</td>
-                <td className="px-3 py-2.5 text-stone-500 line-through decoration-stone-300">{showTerm(c.key, current[c.key])}</td>
-                <td className="px-3 py-2.5 text-ink-900">{showTerm(c.key, c.to)}</td>
+                <td className="py-2.5 pr-3 font-semibold text-ink-900">{CHANGE_LABEL(c.key)}</td>
+                <td className="px-3 py-2.5 text-stone-500 line-through decoration-stone-300">
+                  {c.key === "classes" ? describeClasses(current) : c.key === "classOf" ? describeClassOf(current, f.id) : showTerm(c.key, current[c.key])}
+                </td>
+                <td className="px-3 py-2.5 text-ink-900">{c.key === "classes" || c.key === "classOf" ? c.to : showTerm(c.key, c.to)}</td>
                 <td className="py-2.5 pl-3 text-stone-600">{c.source}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
+      {v.changes.some((c) => c.key === "classes" || c.key === "classOf") && <FeeImpact fundId={f.id} before={current} after={v.terms} />}
       <p className="mt-3 text-[12.5px] text-stone-600">
         <span className="font-semibold text-ink-900">Reason:</span> {v.reason}. Effective from {date(v.effective)}.
       </p>
@@ -299,4 +366,296 @@ function Decision({ fund: f, v, current }: { fund: Fund; v: Version; current: Te
 export function CurrentTerm({ fundId, term }: { fundId: string; term: Exclude<TermKey, "hurdleRate" | "carryRate"> }) {
   const { current } = useEconomics(fundId);
   return <>{current.terms[term]}</>;
+}
+
+type DraftClass = ShareClass & { fee: string; carry: string };
+const pctOf = (v: number) => `${+(v * 100).toFixed(4)}%`;
+
+/** Share classes as they stand, with what each partner pays a year at the class's rate. */
+function ClassesInForce({ fund: f, terms }: { fund: Fund; terms: Terms }) {
+  const cs = classesOf(terms);
+  const sched = feeSchedule(f.id, terms);
+  const ccy = f.currency;
+  return (
+    <Panel
+      title="Share classes"
+      actions={<span className="text-[12px] text-stone-500">{cs.length === 1 ? "One class: every partner pays the headline terms" : `${cs.length} classes`}</span>}
+    >
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[620px] text-[12.5px]">
+          <thead>
+            <tr className="border-b border-stone-200 text-left text-[11.5px] text-stone-500">
+              <th className="py-2 pr-3 font-semibold">Class</th>
+              <th className="px-3 py-2 font-semibold">Who qualifies</th>
+              <th className="px-3 py-2 text-right font-semibold">Management fee</th>
+              <th className="px-3 py-2 text-right font-semibold">Carry</th>
+              <th className="py-2 pl-3 text-right font-semibold">Partners</th>
+            </tr>
+          </thead>
+          <tbody>
+            {cs.map((c) => {
+              const rows = sched.rows.filter((r) => r.cls.id === c.id);
+              return (
+                <tr key={c.id} className="border-b border-stone-100 align-top">
+                  <td className="py-2.5 pr-3 font-semibold text-ink-900">{c.name}</td>
+                  <td className="px-3 py-2.5 text-stone-600">{c.eligibility || "—"}</td>
+                  <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums text-ink-900">
+                    {sched.base === null ? (c.feeDiscount ? `${pctOf(c.feeDiscount)} off` : "Headline") : pctOf(sched.base * (1 - c.feeDiscount))}
+                    {c.feeDiscount > 0 && sched.base !== null && <span className="block text-[11.5px] text-stone-500">{pctOf(c.feeDiscount)} discount</span>}
+                  </td>
+                  <td className="px-3 py-2.5 text-right tabular-nums text-ink-900">{pctOf(c.carryRate)}</td>
+                  <td className="py-2.5 pl-3 text-right tabular-nums text-ink-900">
+                    {rows.length}
+                    <span className="block text-[11.5px] text-stone-500">
+                      {money(
+                        rows.reduce((n, r) => n + r.commitment, 0),
+                        ccy,
+                      )}
+                    </span>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+
+      <h3 className="mt-6 text-[12.5px] font-semibold text-ink-900">Annual management fee by partner</h3>
+      {sched.base === null ? (
+        <p className="mt-1 text-[12px] text-stone-500">
+          The management fee in force names no rate, so amounts can’t be worked out. State it as a percentage, e.g. “1.75% on commitments”.
+        </p>
+      ) : (
+        <>
+          <p className="mt-1 text-[12px] text-stone-500">
+            On commitments at the headline {pctOf(sched.base)}, before any step-down. Illustrative until fees are charged by class in the ledger.
+          </p>
+          <div className="mt-2 overflow-x-auto">
+            <table className="w-full min-w-[620px] text-[12.5px]">
+              <thead>
+                <tr className="border-b border-stone-200 text-left text-[11.5px] text-stone-500">
+                  <th className="py-2 pr-3 font-semibold">Partner</th>
+                  <th className="px-3 py-2 font-semibold">Class</th>
+                  <th className="px-3 py-2 text-right font-semibold">Commitment</th>
+                  <th className="px-3 py-2 text-right font-semibold">At headline</th>
+                  <th className="px-3 py-2 text-right font-semibold">Discount</th>
+                  <th className="py-2 pl-3 text-right font-semibold">Fee a year</th>
+                </tr>
+              </thead>
+              <tbody>
+                {sched.rows.map((r) => (
+                  <tr key={r.investorId} className="border-b border-stone-100">
+                    <td className="py-2 pr-3 text-ink-900">{investorById(r.investorId)?.name ?? r.investorId}</td>
+                    <td className="px-3 py-2 text-stone-600">{r.cls.name}</td>
+                    <td className="px-3 py-2 text-right tabular-nums text-stone-600">{money(r.commitment, ccy)}</td>
+                    <td className="px-3 py-2 text-right tabular-nums text-stone-600">{money(r.headline!, ccy)}</td>
+                    <td className="px-3 py-2 text-right tabular-nums text-stone-600">{r.discount ? `−${money(r.discount, ccy)}` : "—"}</td>
+                    <td className="py-2 pl-3 text-right font-semibold tabular-nums text-ink-900">{money(r.net!, ccy)}</td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr className="text-[12.5px]">
+                  <td className="py-2.5 pr-3 font-semibold text-ink-900" colSpan={3}>
+                    {sched.rows.length} partners
+                  </td>
+                  <td className="px-3 py-2.5 text-right tabular-nums text-ink-900">{money(sched.headline!, ccy)}</td>
+                  <td className="px-3 py-2.5 text-right tabular-nums text-ink-900">{sched.discount ? `−${money(sched.discount, ccy)}` : "—"}</td>
+                  <td className="py-2.5 pl-3 text-right font-semibold tabular-nums text-ink-900">{money(sched.net!, ccy)}</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </>
+      )}
+    </Panel>
+  );
+}
+
+/** Add, rename and price classes, and put each partner in one. */
+function ClassEditor({
+  fundId,
+  classes,
+  setClasses,
+  classOf,
+  setClassOf,
+  source,
+  setSource,
+  changed,
+  headlineCarry,
+}: {
+  fundId: string;
+  classes: DraftClass[];
+  setClasses: (c: DraftClass[]) => void;
+  classOf: Record<string, string>;
+  setClassOf: (m: Record<string, string>) => void;
+  source: string;
+  setSource: (s: string) => void;
+  changed: boolean;
+  headlineCarry: number;
+}) {
+  const partners = capitalAccounts.filter((a) => a.fundId === fundId);
+  const edit = (i: number, patch: Partial<DraftClass>) => setClasses(classes.map((c, j) => (j === i ? { ...c, ...patch } : c)));
+  const add = () => {
+    const letter = String.fromCharCode(65 + classes.length);
+    const id = `${letter}-${Date.now().toString(36)}`;
+    setClasses([...classes, { id, name: `Class ${letter}`, eligibility: "", feeDiscount: 0, carryRate: headlineCarry / 100, fee: "0", carry: String(headlineCarry) }]);
+  };
+  const inUse = (id: string) => Object.values(classOf).includes(id);
+  return (
+    <section className="border-t border-stone-100 pt-4">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h3 className="text-[12.5px] font-semibold text-ink-900">Share classes</h3>
+        <span className="text-[11.5px] text-stone-500">The first class is the standard one: everyone not placed in another class.</span>
+      </div>
+      <div className="mt-3 space-y-2">
+        {classes.map((c, i) => (
+          <div key={c.id} className="grid items-start gap-2 rounded-[8px] border border-stone-200 p-2.5 sm:grid-cols-[170px_minmax(0,1fr)_128px_140px_32px]">
+            <input aria-label="Class name" value={c.name} onChange={(e) => edit(i, { name: e.target.value })} className={input} />
+            <input
+              aria-label={`Who qualifies for ${c.name}`}
+              value={c.eligibility}
+              onChange={(e) => edit(i, { eligibility: e.target.value })}
+              placeholder={i === 0 ? "All partners not in another class" : "e.g. First close, commitments of $10M or more"}
+              className={input}
+            />
+            <label className="flex items-center gap-1.5 whitespace-nowrap text-[12px] text-stone-500">
+              <input
+                aria-label={`Management fee discount for ${c.name}`}
+                value={c.fee}
+                onChange={(e) => edit(i, { fee: e.target.value })}
+                inputMode="decimal"
+                className={cx(input, "text-right tabular-nums")}
+              />
+              % off
+            </label>
+            <label className="flex items-center gap-1.5 whitespace-nowrap text-[12px] text-stone-500">
+              <input
+                aria-label={`Carry rate for ${c.name}`}
+                value={c.carry}
+                onChange={(e) => edit(i, { carry: e.target.value })}
+                inputMode="decimal"
+                className={cx(input, "text-right tabular-nums")}
+              />
+              % carry
+            </label>
+            {i > 0 ? (
+              <button
+                type="button"
+                aria-label={`Remove ${c.name}`}
+                title={inUse(c.id) ? "Move its partners to another class first" : `Remove ${c.name}`}
+                disabled={inUse(c.id)}
+                onClick={() => setClasses(classes.filter((_, j) => j !== i))}
+                className="flex h-9 items-center justify-center rounded-[8px] text-stone-400 hover:bg-stone-100 hover:text-ink-900 disabled:opacity-30"
+              >
+                <Trash2 size={14} />
+              </button>
+            ) : (
+              <span />
+            )}
+          </div>
+        ))}
+      </div>
+      <Button size="sm" variant="secondary" className="mt-2" onClick={add} disabled={classes.length >= 8}>
+        <Plus size={13} strokeWidth={2} /> Add a class
+      </Button>
+
+      {classes.length > 1 && (
+        <div className="mt-4 overflow-x-auto">
+          <table className="w-full min-w-[480px] text-[12.5px]">
+            <thead>
+              <tr className="border-b border-stone-200 text-left text-[11.5px] text-stone-500">
+                <th className="py-2 pr-3 font-semibold">Partner</th>
+                <th className="px-3 py-2 text-right font-semibold">Commitment</th>
+                <th className="py-2 pl-3 font-semibold">Class</th>
+              </tr>
+            </thead>
+            <tbody>
+              {partners.map((a) => (
+                <tr key={a.investorId} className="border-b border-stone-100">
+                  <td className="py-1.5 pr-3 text-ink-900">{investorById(a.investorId)?.name ?? a.investorId}</td>
+                  <td className="px-3 py-1.5 text-right tabular-nums text-stone-600">{money(a.commitment)}</td>
+                  <td className="py-1.5 pl-3">
+                    <select
+                      aria-label={`Class for ${investorById(a.investorId)?.name ?? a.investorId}`}
+                      value={classes.some((c) => c.id === classOf[a.investorId]) ? classOf[a.investorId] : classes[0].id}
+                      onChange={(e) => setClassOf({ ...classOf, [a.investorId]: e.target.value })}
+                      className={cx(input, "h-8 max-w-[200px]")}
+                    >
+                      {classes.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name || "Unnamed class"}
+                        </option>
+                      ))}
+                    </select>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {changed && (
+        <input
+          aria-label="Source for the share classes"
+          value={source}
+          onChange={(e) => setSource(e.target.value)}
+          placeholder="Source, e.g. LPA §3.2 (classes of interests) or the side letters dated 12 Mar 2026"
+          className={cx(input, "mt-3")}
+        />
+      )}
+    </section>
+  );
+}
+
+/** What the change does to annual management fees, partner by partner where it moves. */
+function FeeImpact({ fundId, before, after }: { fundId: string; before: Terms; after: Terms }) {
+  const a = feeSchedule(fundId, before);
+  const b = feeSchedule(fundId, after);
+  if (a.net === null || b.net === null) return null;
+  const moved = b.rows.filter((r) => {
+    const was = a.rows.find((x) => x.investorId === r.investorId);
+    return was && (was.cls.id !== r.cls.id || was.net !== r.net);
+  });
+  const delta = b.net - a.net;
+  return (
+    <div className="mt-4 rounded-[8px] border border-stone-200 p-3 text-[12.5px]">
+      <div className="flex flex-wrap justify-between gap-2">
+        <span className="font-semibold text-ink-900">Effect on annual management fees</span>
+        <span className="tabular-nums text-ink-900">
+          {money(a.net)} → {money(b.net)}{" "}
+          <span className="text-stone-500">
+            ({delta <= 0 ? "−" : "+"}
+            {money(Math.abs(delta))}, {pct(a.net ? delta / a.net : 0)})
+          </span>
+        </span>
+      </div>
+      {moved.length > 0 && (
+        <ul className="mt-2 space-y-0.5 text-stone-600">
+          {moved.map((r) => {
+            const was = a.rows.find((x) => x.investorId === r.investorId)!;
+            return (
+              <li key={r.investorId} className="flex justify-between gap-3">
+                <span>
+                  {investorById(r.investorId)?.name ?? r.investorId}: {was.cls.name} → {r.cls.name}
+                </span>
+                <span className="tabular-nums">
+                  {money(was.net!)} → {money(r.net!)}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <p className="mt-2 text-[11.5px] text-stone-500">On commitments at the headline rate, before any step-down.</p>
+    </div>
+  );
+}
+
+/** The share classes in force, in one line, for the fund's terms panel. */
+export function CurrentClasses({ fundId }: { fundId: string }) {
+  const { current } = useEconomics(fundId);
+  const cs = classesOf(current.terms);
+  if (cs.length === 1) return <>One class</>;
+  return <>{cs.map((c) => `${c.name}${c.feeDiscount ? ` (${pctOf(c.feeDiscount)} off the fee)` : ""}`).join(", ")}</>;
 }
