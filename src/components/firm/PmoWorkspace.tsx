@@ -28,6 +28,8 @@ import {
   type PlanStatus,
 } from "@/lib/plans";
 import { usePreviewRole } from "@/components/admin/PreviewRole";
+import { useDesk } from "@/lib/desk";
+import { MAIN_ADMIN } from "@/lib/hexa";
 
 /* Workflow (the PMO room) runs on project plans and the approval chain. My work, Open tasks and Reports are views
    computed from them, so there is nothing to keep in sync and nothing to enter twice. */
@@ -57,6 +59,10 @@ export function PmoWorkspace({ tab: initial, show = "all", startNew = false }: {
 
   // General partners and tenants see only the plans they are a party to.
   const { member } = usePreviewRole();
+  // Project management (creating and editing plans, board reports) is the platform administrator's alone for now.
+  // Everyone else views: My work, the plans and the open tasks.
+  const deskState = useDesk();
+  const canManage = deskState.mode === "live" ? deskState.me?.role === "staff_admin" : member.role === MAIN_ADMIN;
   const [toast, flash] = useToast();
   const external = member.party !== "employee";
   const orgKey = member.orgName.split(" ")[0].toLowerCase();
@@ -79,7 +85,7 @@ export function PmoWorkspace({ tab: initial, show = "all", startNew = false }: {
   // "New plan" from the hub lands here; opening the plan rewrites the address, so a reload does not add another.
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- runs once, after the saved plans have loaded
-    if (startNew && loaded) newPlan();
+    if (startNew && loaded && canManage) newPlan();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- newPlan is recreated every render; only the load matters
   }, [startNew, loaded]);
   const go = (t: PmoTab) => {
@@ -123,19 +129,25 @@ export function PmoWorkspace({ tab: initial, show = "all", startNew = false }: {
               <RailItem icon={<Inbox size={14} />} label="My work" on={tab === "mine"} onClick={() => go("mine")} />
               <RailItem icon={<LayoutList size={14} />} label="Plans" count={planData.plans.length} on={tab === "overview"} onClick={() => go("overview")} />
               <RailItem icon={<ListChecks size={14} />} label="Open tasks" count={open.length} alert={overdue > 0} on={tab === "tasks"} onClick={() => go("tasks")} />
-              <RailItem icon={<FileText size={14} />} label="Reports" on={tab === "reports"} onClick={() => go("reports")} />
             </div>
-            <Heading>Project plans</Heading>
-            <PlanTree
-              data={planData}
-              selected={plan?.id ?? null}
-              color={C}
-              onChange={(d) => {
-                setPlanData(d);
-                if (planId && !d.plans.some((p) => p.id === planId)) go("overview");
-              }}
-              onSelect={(id) => openPlan(id)}
-            />
+            {canManage && (
+              <>
+                <Heading>Project Management</Heading>
+                <PlanTree
+                  data={planData}
+                  selected={plan?.id ?? null}
+                  color={C}
+                  onChange={(d) => {
+                    setPlanData(d);
+                    if (planId && !d.plans.some((p) => p.id === planId)) go("overview");
+                  }}
+                  onSelect={(id) => openPlan(id)}
+                />
+                <div className="mt-3 space-y-0.5 border-t border-stone-200 pt-3">
+                  <RailItem icon={<FileText size={14} />} label="Reports" on={tab === "reports"} onClick={() => go("reports")} />
+                </div>
+              </>
+            )}
           </>
         )}
       </aside>
@@ -150,16 +162,17 @@ export function PmoWorkspace({ tab: initial, show = "all", startNew = false }: {
             plan={plan}
             crumbs={crumbs}
             openRowId={rowId}
+            readOnly={!canManage}
             onChange={(rows) => setPlanData((d) => ({ ...d, plans: d.plans.map((p) => (p.id === plan.id ? { ...p, rows } : p)) }))}
           />
         ) : external ? (
           <div className="py-16 text-center text-[13px] text-stone-500">Plans you are part of will appear here.</div>
         ) : tab === "tasks" ? (
           <OpenTasks plans={planData.plans} onOpen={openPlan} initialView={show} />
-        ) : tab === "reports" ? (
+        ) : tab === "reports" && canManage ? (
           <Reports plans={planData.plans} folders={planData.folders} />
         ) : (
-          <Overview plans={planData.plans} folders={planData.folders} onOpen={openPlan} onNew={newPlan} />
+          <Overview plans={planData.plans} folders={planData.folders} onOpen={openPlan} onNew={canManage ? newPlan : undefined} />
         )}
       </div>
     </div>
@@ -235,7 +248,7 @@ const btn = "flex h-9 items-center gap-1.5 rounded-[10px] px-3 text-[12.5px] fon
 
 /* ───────────────────────── overview ───────────────────────── */
 
-function Overview({ plans, folders, onOpen, onNew }: { plans: Plan[]; folders: PlanFolder[]; onOpen: (id: string) => void; onNew: () => void }) {
+function Overview({ plans, folders, onOpen, onNew }: { plans: Plan[]; folders: PlanFolder[]; onOpen: (id: string) => void; onNew?: () => void }) {
   // only the solutions this firm's umbrella runs
   const offered = useSolutions();
   const all = plans.flatMap((p) => p.rows);
@@ -246,17 +259,19 @@ function Overview({ plans, folders, onOpen, onNew }: { plans: Plan[]; folders: P
   return (
     <div>
       <PageTitle
-        title="Overview"
-        about={`Every project plan in the firm, as of ${fmtShort(PLAN_TODAY)}. Open a plan to work on it.`}
+        title="Plans"
+        about={`Every project plan in the firm, as of ${fmtShort(PLAN_TODAY)}. ${onNew ? "Open a plan to work on it." : "Open a plan to see where it stands."}`}
         action={
-          <div className="flex gap-2">
-            <a href={report("plan=all")} target="_blank" rel="noreferrer" className={cx(btn, "border border-stone-300 bg-white text-ink-900 hover:border-ink-900")}>
-              <FileText size={14} /> Board report
-            </a>
-            <button onClick={onNew} className={cx(btn, "bg-brand text-brand-ink hover:opacity-90")}>
-              <Plus size={14} /> New plan
-            </button>
-          </div>
+          onNew && (
+            <div className="flex gap-2">
+              <a href={report("plan=all")} target="_blank" rel="noreferrer" className={cx(btn, "border border-stone-300 bg-white text-ink-900 hover:border-ink-900")}>
+                <FileText size={14} /> Board report
+              </a>
+              <button onClick={onNew} className={cx(btn, "bg-brand text-brand-ink hover:opacity-90")}>
+                <Plus size={14} /> New plan
+              </button>
+            </div>
+          )
         }
       />
       <Figures
@@ -320,15 +335,17 @@ function Overview({ plans, folders, onOpen, onNew }: { plans: Plan[]; folders: P
                     <td className={cx("num px-3 text-right", ps.blocked ? "font-semibold text-[#B3261E]" : "text-stone-400")}>{ps.blocked}</td>
                     <td className="num px-3 text-stone-600">{nd ? fmtShort(nd) : "—"}</td>
                     <td className="px-3 text-right">
-                      <a
-                        href={report(`plan=${p.id}`)}
-                        target="_blank"
-                        rel="noreferrer"
-                        onClick={(e) => e.stopPropagation()}
-                        className="text-[12px] font-semibold text-stone-500 hover:text-ink-900 hover:underline"
-                      >
-                        Report
-                      </a>
+                      {onNew && (
+                        <a
+                          href={report(`plan=${p.id}`)}
+                          target="_blank"
+                          rel="noreferrer"
+                          onClick={(e) => e.stopPropagation()}
+                          className="text-[12px] font-semibold text-stone-500 hover:text-ink-900 hover:underline"
+                        >
+                          Report
+                        </a>
+                      )}
                     </td>
                   </tr>
                 );

@@ -4,7 +4,7 @@ import { ModuleName } from "@/components/brand/ModuleName";
 import { useBrand } from "@/components/brand/BrandProvider";
 import { moduleName } from "@/lib/brand";
 import { postPlanRequest } from "@/lib/chat-store";
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AlertTriangle, CalendarRange, ChevronDown, ChevronRight, Copy, Download, FileText, MessageSquare, Paperclip, Plus, Send, Table2, X } from "lucide-react";
 import { cx } from "@/components/ui";
 import { inkFor } from "@/lib/gps";
@@ -22,7 +22,22 @@ const longDate = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateStrin
 
 type View = "grid" | "gantt" | "requests";
 
-export function PlanSheet({ plan: seed, crumbs = [], onChange, openRowId }: { plan: Plan; crumbs?: string[]; onChange?: (rows: PlanRow[]) => void; openRowId?: string }) {
+/** Read-only: the plan can be viewed, filtered and exported, not changed (only the project manager edits plans). */
+const ReadOnly = createContext(false);
+
+export function PlanSheet({
+  plan: seed,
+  crumbs = [],
+  onChange,
+  openRowId,
+  readOnly = false,
+}: {
+  plan: Plan;
+  crumbs?: string[];
+  onChange?: (rows: PlanRow[]) => void;
+  openRowId?: string;
+  readOnly?: boolean;
+}) {
   const [rows, setRows] = useState<PlanRow[]>(seed.rows);
   const first = useRef(true);
   useEffect(() => {
@@ -52,8 +67,9 @@ export function PlanSheet({ plan: seed, crumbs = [], onChange, openRowId }: { pl
     return r.party === party || rows.some((t) => !isTopic(t) && topicOf(t.id) === r.id && t.party === party);
   });
   const s = summary(visible);
-  const update = (id: string, patch: Partial<PlanRow>) => setRows((all) => all.map((r) => (r.id === id ? { ...r, ...patch } : r)));
+  const update = (id: string, patch: Partial<PlanRow>) => !readOnly && setRows((all) => all.map((r) => (r.id === id ? { ...r, ...patch } : r)));
   const addTask = (topic: string) => {
+    if (readOnly) return;
     const n = rows.filter((r) => topicOf(r.id) === topic && !isTopic(r)).length + 1;
     const id = `${topic}.${n}`;
     const t = rows.find((r) => r.id === topic)!;
@@ -76,6 +92,7 @@ export function PlanSheet({ plan: seed, crumbs = [], onChange, openRowId }: { pl
     setOpenRow(id);
   };
   const addTopic = () => {
+    if (readOnly) return;
     const n = Math.max(0, ...rows.filter(isTopic).map((r) => Number(r.id))) + 1;
     setRows((all) => [...all, { id: String(n), title: "New topic", party: party === "all" ? "aurum" : party, dependsOn: [] }]);
   };
@@ -129,127 +146,129 @@ export function PlanSheet({ plan: seed, crumbs = [], onChange, openRowId }: { pl
   const row = rows.find((r) => r.id === openRow);
 
   return (
-    <div className="min-w-0">
-      {/* header */}
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.16em]" style={{ color: C }}>
-            {(crumbs.length ? crumbs : ["Project plan"]).map((c, i) => (
-              <span key={i} className="flex items-center gap-1.5">
-                {i > 0 && <span className="text-stone-300">/</span>}
-                <span className={i === crumbs.length - 1 ? "" : "text-stone-500"}>{c}</span>
-              </span>
-            ))}
+    <ReadOnly.Provider value={readOnly}>
+      <div className="min-w-0">
+        {/* header */}
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.16em]" style={{ color: C }}>
+              {(crumbs.length ? crumbs : ["Project plan"]).map((c, i) => (
+                <span key={i} className="flex items-center gap-1.5">
+                  {i > 0 && <span className="text-stone-300">/</span>}
+                  <span className={i === crumbs.length - 1 ? "" : "text-stone-500"}>{c}</span>
+                </span>
+              ))}
+            </div>
+            <h1 className="mt-0.5 text-[24px] font-semibold tracking-[-0.015em] text-ink-900">{seed.name}</h1>
+            <div className="mt-0.5 text-[12.5px] text-stone-500">{[seed.vehicle, `Owner ${seed.owner}`, `Report date ${longDate(PLAN_TODAY)}`].filter(Boolean).join(" · ")}</div>
           </div>
-          <h1 className="mt-0.5 text-[24px] font-semibold tracking-[-0.015em] text-ink-900">{seed.name}</h1>
-          <div className="mt-0.5 text-[12.5px] text-stone-500">{[seed.vehicle, `Owner ${seed.owner}`, `Report date ${longDate(PLAN_TODAY)}`].filter(Boolean).join(" · ")}</div>
-        </div>
-        <div className="flex gap-2">
-          <button
-            onClick={exportCsv}
-            className="flex h-9 items-center gap-1.5 rounded-[10px] border border-stone-300 bg-white px-3 text-[12.5px] font-semibold text-ink-900 hover:border-ink-900"
-          >
-            <Download size={14} /> Export
-          </button>
-          <a
-            href={`/pmo-report?plan=${seed.id}${party === "all" ? "" : `&party=${party}`}`}
-            target="_blank"
-            rel="noreferrer"
-            className="flex h-9 items-center gap-1.5 rounded-[10px] bg-brand px-3 text-[12.5px] font-semibold text-brand-ink hover:opacity-90"
-          >
-            <FileText size={14} /> PDF report
-          </a>
-        </div>
-      </div>
-
-      {/* party tabs */}
-      <div className="mt-4 flex flex-wrap gap-1.5">
-        {[{ id: "all", name: "All parties", color: C }, ...seed.parties].map((p) => {
-          const n = p.id === "all" ? rows.filter((r) => !isTopic(r)).length : rows.filter((r) => !isTopic(r) && r.party === p.id).length;
-          return (
+          <div className="flex gap-2">
             <button
-              key={p.id}
-              onClick={() => setParty(p.id)}
-              className={cx(
-                "flex h-8 items-center gap-2 rounded-full border px-3 text-[12.5px] font-semibold",
-                party === p.id ? "border-transparent bg-champagne text-ink-900" : "border-stone-200 bg-white text-stone-600 hover:border-stone-400",
-              )}
+              onClick={exportCsv}
+              className="flex h-9 items-center gap-1.5 rounded-[10px] border border-stone-300 bg-white px-3 text-[12.5px] font-semibold text-ink-900 hover:border-ink-900"
             >
-              <span className="h-2 w-2 rounded-full" style={{ background: p.color }} />
-              {p.name}
-              <span className="num text-[11px] text-stone-400">{n}</span>
+              <Download size={14} /> Export
             </button>
-          );
-        })}
-      </div>
+            <a
+              href={`/pmo-report?plan=${seed.id}${party === "all" ? "" : `&party=${party}`}`}
+              target="_blank"
+              rel="noreferrer"
+              className="flex h-9 items-center gap-1.5 rounded-[10px] bg-brand px-3 text-[12.5px] font-semibold text-brand-ink hover:opacity-90"
+            >
+              <FileText size={14} /> PDF report
+            </a>
+          </div>
+        </div>
 
-      {/* status strip */}
-      <div className="mt-4 grid grid-cols-[repeat(6,minmax(0,1fr))_minmax(0,1.6fr)] overflow-hidden rounded-[14px] border border-stone-200 bg-white shadow-card">
-        {(
-          [
-            ["Tasks", s.tasks, "var(--tenant-ink)"],
-            ["Completed", s.completed, STATUS_COLOR.Completed],
-            ["In progress", s.inProgress, STATUS_COLOR["In progress"]],
-            ["Not started", s.notStarted, STATUS_COLOR["Not started"]],
-            ["Blocked", s.blocked, STATUS_COLOR.Blocked],
-            ["Overdue", s.overdue, STATUS_COLOR.Blocked],
-          ] as const
-        ).map(([l, v, c]) => (
-          <div key={l} className="border-r border-stone-100 px-4 py-3">
-            <div className="text-[10px] font-bold uppercase tracking-[0.14em] text-stone-500">{l}</div>
-            <div className="num mt-0.5 text-[22px] font-semibold" style={{ color: v && l !== "Tasks" ? c : "var(--tenant-ink)" }}>
-              {v}
+        {/* party tabs */}
+        <div className="mt-4 flex flex-wrap gap-1.5">
+          {[{ id: "all", name: "All parties", color: C }, ...seed.parties].map((p) => {
+            const n = p.id === "all" ? rows.filter((r) => !isTopic(r)).length : rows.filter((r) => !isTopic(r) && r.party === p.id).length;
+            return (
+              <button
+                key={p.id}
+                onClick={() => setParty(p.id)}
+                className={cx(
+                  "flex h-8 items-center gap-2 rounded-full border px-3 text-[12.5px] font-semibold",
+                  party === p.id ? "border-transparent bg-champagne text-ink-900" : "border-stone-200 bg-white text-stone-600 hover:border-stone-400",
+                )}
+              >
+                <span className="h-2 w-2 rounded-full" style={{ background: p.color }} />
+                {p.name}
+                <span className="num text-[11px] text-stone-400">{n}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* status strip */}
+        <div className="mt-4 grid grid-cols-[repeat(6,minmax(0,1fr))_minmax(0,1.6fr)] overflow-hidden rounded-[14px] border border-stone-200 bg-white shadow-card">
+          {(
+            [
+              ["Tasks", s.tasks, "var(--tenant-ink)"],
+              ["Completed", s.completed, STATUS_COLOR.Completed],
+              ["In progress", s.inProgress, STATUS_COLOR["In progress"]],
+              ["Not started", s.notStarted, STATUS_COLOR["Not started"]],
+              ["Blocked", s.blocked, STATUS_COLOR.Blocked],
+              ["Overdue", s.overdue, STATUS_COLOR.Blocked],
+            ] as const
+          ).map(([l, v, c]) => (
+            <div key={l} className="border-r border-stone-100 px-4 py-3">
+              <div className="text-[10px] font-bold uppercase tracking-[0.14em] text-stone-500">{l}</div>
+              <div className="num mt-0.5 text-[22px] font-semibold" style={{ color: v && l !== "Tasks" ? c : "var(--tenant-ink)" }}>
+                {v}
+              </div>
+            </div>
+          ))}
+          <div className="px-5 py-3">
+            <div className="flex items-baseline justify-between">
+              <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-stone-500">% complete</span>
+              <span className="num text-[22px] font-semibold text-ink-900">{Math.round(s.pct * 100)}%</span>
+            </div>
+            <div className="mt-1.5 flex h-2 overflow-hidden rounded-full bg-stone-100">
+              {(["Completed", "In progress", "On hold", "Blocked"] as const).map((k) => {
+                const n = { Completed: s.completed, "In progress": s.inProgress, "On hold": s.onHold, Blocked: s.blocked }[k];
+                return <span key={k} style={{ width: `${s.tasks ? (n / s.tasks) * 100 : 0}%`, background: STATUS_COLOR[k] }} />;
+              })}
             </div>
           </div>
-        ))}
-        <div className="px-5 py-3">
-          <div className="flex items-baseline justify-between">
-            <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-stone-500">% complete</span>
-            <span className="num text-[22px] font-semibold text-ink-900">{Math.round(s.pct * 100)}%</span>
-          </div>
-          <div className="mt-1.5 flex h-2 overflow-hidden rounded-full bg-stone-100">
-            {(["Completed", "In progress", "On hold", "Blocked"] as const).map((k) => {
-              const n = { Completed: s.completed, "In progress": s.inProgress, "On hold": s.onHold, Blocked: s.blocked }[k];
-              return <span key={k} style={{ width: `${s.tasks ? (n / s.tasks) * 100 : 0}%`, background: STATUS_COLOR[k] }} />;
-            })}
-          </div>
         </div>
-      </div>
 
-      {/* views */}
-      <div className="mt-5 flex items-center gap-5 border-b border-stone-200">
-        {(
-          [
-            ["grid", "Grid", Table2],
-            ["gantt", "Gantt", CalendarRange],
-            ["requests", "Requests", Send],
-          ] as const
-        ).map(([v, l, Icon]) => (
-          <button
-            key={v}
-            onClick={() => setView(v)}
-            className={cx(
-              "-mb-px flex items-center gap-1.5 border-b-2 pb-2.5 text-[13px] font-semibold",
-              view === v ? "text-ink-900" : "border-transparent text-stone-500 hover:text-ink-900",
-            )}
-            style={view === v ? { borderColor: C } : undefined}
-          >
-            <Icon size={14} /> {l}
-          </button>
-        ))}
-      </div>
+        {/* views */}
+        <div className="mt-5 flex items-center gap-5 border-b border-stone-200">
+          {(
+            [
+              ["grid", "Grid", Table2],
+              ["gantt", "Gantt", CalendarRange],
+              ["requests", "Requests", Send],
+            ] as const
+          ).map(([v, l, Icon]) => (
+            <button
+              key={v}
+              onClick={() => setView(v)}
+              className={cx(
+                "-mb-px flex items-center gap-1.5 border-b-2 pb-2.5 text-[13px] font-semibold",
+                view === v ? "text-ink-900" : "border-transparent text-stone-500 hover:text-ink-900",
+              )}
+              style={view === v ? { borderColor: C } : undefined}
+            >
+              <Icon size={14} /> {l}
+            </button>
+          ))}
+        </div>
 
-      <div className="mt-4">
-        {view === "grid" && (
-          <Grid plan={plan} rows={visible} collapsed={collapsed} setCollapsed={setCollapsed} onUpdate={update} onOpen={setOpenRow} onAddTask={addTask} onAddTopic={addTopic} />
-        )}
-        {view === "gantt" && <Gantt rows={visible} all={rows} collapsed={collapsed} setCollapsed={setCollapsed} onOpen={setOpenRow} />}
-        {view === "requests" && <Requests plan={plan} only={party} flash={flash} />}
-      </div>
+        <div className="mt-4">
+          {view === "grid" && (
+            <Grid plan={plan} rows={visible} collapsed={collapsed} setCollapsed={setCollapsed} onUpdate={update} onOpen={setOpenRow} onAddTask={addTask} onAddTopic={addTopic} />
+          )}
+          {view === "gantt" && <Gantt rows={visible} all={rows} collapsed={collapsed} setCollapsed={setCollapsed} onOpen={setOpenRow} />}
+          {view === "requests" && <Requests plan={plan} only={party} flash={flash} />}
+        </div>
 
-      {row && <RowPanel plan={plan} row={row} onClose={() => setOpenRow(null)} onUpdate={(p) => update(row.id, p)} />}
-      {toast && <div className="fixed bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-[12px] bg-ink-900 px-4 py-2.5 text-[13px] font-medium text-white shadow-lift">{toast}</div>}
-    </div>
+        {row && <RowPanel plan={plan} row={row} onClose={() => setOpenRow(null)} onUpdate={(p) => update(row.id, p)} />}
+        {toast && <div className="fixed bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-[12px] bg-ink-900 px-4 py-2.5 text-[13px] font-medium text-white shadow-lift">{toast}</div>}
+      </div>
+    </ReadOnly.Provider>
   );
 }
 
@@ -275,6 +294,8 @@ function EditCell({
 }) {
   const [editing, setEditing] = useState(false);
   const ref = useRef<HTMLInputElement & HTMLSelectElement>(null);
+  const readOnly = useContext(ReadOnly);
+  if (readOnly) return <div className={cx("h-full w-full px-2.5 py-2", className)}>{children}</div>;
   if (!editing)
     return (
       <div
@@ -363,6 +384,7 @@ function Grid({
   onAddTask: (topic: string) => void;
   onAddTopic: () => void;
 }) {
+  const readOnly = useContext(ReadOnly);
   const all = plan.rows;
   const partyOf = (id: string) => plan.parties.find((p) => p.id === id);
   let n = 0;
@@ -545,7 +567,7 @@ function Grid({
                         </div>
                       );
                     })}
-                {!isC && (
+                {!isC && !readOnly && (
                   <div className="border-b border-stone-200 px-2.5 py-1.5 pl-[110px]">
                     <button onClick={() => onAddTask(r.id)} className="flex items-center gap-1 text-[12px] font-semibold text-stone-500 hover:text-ink-900">
                       <Plus size={13} /> Add task to {r.id}
@@ -557,7 +579,7 @@ function Grid({
           }
           return null;
         })}
-        <div className="px-4 py-2.5">
+        <div className={cx("px-4 py-2.5", readOnly && "hidden")}>
           <button onClick={onAddTopic} className="flex items-center gap-1 text-[12.5px] font-semibold hover:underline" style={{ color: C }}>
             <Plus size={14} /> Add topic
           </button>
@@ -820,6 +842,7 @@ function Requests({ plan, only, flash }: { plan: Plan; only: string; flash: (t: 
 /* ───────────────────────── row panel ───────────────────────── */
 
 function RowPanel({ plan, row, onClose, onUpdate }: { plan: Plan; row: PlanRow; onClose: () => void; onUpdate: (p: Partial<PlanRow>) => void }) {
+  const readOnly = useContext(ReadOnly);
   const [text, setText] = useState("");
   const file = useRef<HTMLInputElement>(null);
   const wait = waitingOn(plan.rows, row);
@@ -852,7 +875,7 @@ function RowPanel({ plan, row, onClose, onUpdate }: { plan: Plan; row: PlanRow; 
             <X size={16} />
           </button>
         </div>
-        <div className="flex-1 space-y-5 overflow-y-auto px-6 py-5">
+        <fieldset disabled={readOnly} className="min-w-0 flex-1 space-y-5 overflow-y-auto px-6 py-5">
           {(wait.length > 0 || holds.length > 0) && (
             <div className="space-y-1.5 rounded-[12px] bg-stone-50 p-3.5 text-[12.5px]">
               {wait.length > 0 && row.status !== "Completed" && (
@@ -929,7 +952,7 @@ function RowPanel({ plan, row, onClose, onUpdate }: { plan: Plan; row: PlanRow; 
               ))}
             </ul>
           </div>
-        </div>
+        </fieldset>
       </aside>
     </div>
   );

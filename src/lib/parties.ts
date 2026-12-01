@@ -83,6 +83,16 @@ export const MEMBERS: Member[] = [
       role: users.find((u) => u.email === p.email)?.role,
     })),
   {
+    id: "luca",
+    name: "Luca Ott",
+    email: "luca.ott@aurumasset.us",
+    title: "Founder",
+    party: "employee",
+    org: "aurum",
+    orgName: "Aurum",
+    role: "platform_admin",
+  },
+  {
     id: "thiago",
     name: "Thiago Brandão",
     email: "thiago@aurumasset.us",
