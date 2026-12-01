@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { usePreviewRole } from "@/components/admin/PreviewRole";
+import { useEffect } from "react";
+import { useRouter } from "next/navigation";
+import { SELF, usePreviewRole } from "@/components/admin/PreviewRole";
 import { PARTY_LABEL } from "@/lib/parties";
 
 /**
@@ -9,10 +11,17 @@ import { PARTY_LABEL } from "@/lib/parties";
  * nothing here, so the notice says why and offers the way back.
  */
 export function PreviewNotice() {
-  const { member, setPerson } = usePreviewRole();
+  const { member, setPerson, signedIn } = usePreviewRole();
+  const router = useRouter();
+  const outside = member.party !== "employee" && member.party !== "tenant";
+  const portal = member.party === "client" ? "/client" : member.party === "gp" ? `/gp/${member.org}` : member.party === "lp" ? "/portal" : null;
+  // Signed in as someone outside the firm (a GP, an investor, a client): the console isn't theirs; take them to their portal.
+  const self = !!signedIn && member.id === signedIn.id;
+  useEffect(() => {
+    if (self && outside && portal) router.replace(portal);
+  }, [self, outside, portal, router]);
   // the firm's staff and a tenant's staff both work in the console
-  if (member.party === "employee" || member.party === "tenant") return null;
-  const portal = member.party === "client" ? "/client" : member.party === "gp" ? `/gp/${member.org}` : member.party === "lp" ? "/investor" : null;
+  if (!outside || self) return null;
   // its own theme scope: the notice sits outside the console's frame
   return (
     <div className="ws">
@@ -28,7 +37,7 @@ export function PreviewNotice() {
             Open their portal
           </Link>
         )}
-        <button onClick={() => setPerson("luiza")} className="rounded-full px-3 py-1 font-semibold text-d-text hover:bg-d-raise" style={{ background: "var(--d-accent-soft)" }}>
+        <button onClick={() => setPerson(SELF)} className="rounded-full px-3 py-1 font-semibold text-d-text hover:bg-d-raise" style={{ background: "var(--d-accent-soft)" }}>
           Back to the firm view
         </button>
       </div>

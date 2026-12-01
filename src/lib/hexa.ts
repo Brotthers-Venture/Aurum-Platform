@@ -225,6 +225,8 @@ const live = (i: Invitation) => !i.expires || i.expires >= TODAY_ISO;
 export function allowedFor(m: Member | undefined, invites: Invitation[] = SEED_INVITES): HexaId[] | "all" {
   if (!m) return [];
   if (m.role === MAIN_ADMIN) return "all";
+  // A profile with its own list (e.g. a CCO: Concourse and Compliance only) gets exactly that list.
+  if (m.hexas) return m.hexas;
   return [...new Set([...DEFAULTS[m.party], ...invites.filter((i) => i.email === m.email && live(i)).map((i) => i.hexa)])];
 }
 export const isDefault = (m: Member, h: HexaId) => m.role === MAIN_ADMIN || DEFAULTS[m.party].includes(h);

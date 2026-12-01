@@ -152,6 +152,31 @@ export const PRESETS: Brand[] = [
     legal: { footer: "Halcyon Family Office · Miami, Florida", privacyUrl: "#", termsUrl: "#" },
     kind: "mfo",
   },
+  {
+    // A multi-family office tenant set up for testing. Name, colours and words are placeholders until Mapahex sends its own.
+    ...AURUM,
+    id: "mapahex",
+    name: "Mapahex",
+    legalName: "Mapahex Multi-Family Office",
+    tagline: "Multi-Family Office",
+    domain: "",
+    supportEmail: "",
+    city: "",
+    logo: undefined,
+    logoLight: undefined,
+    mark: "hexagon",
+    colors: { ink: "#1C2B33", accent: "#8C6B3F", accentInk: "#FFFFFF", metal: "#8C6B3F", canvas: "#F4F2EE", surface: "#FFFFFF" },
+    modules: { sales: "#B26A3C", pmo: "#6E5A9A", communication: "#2E7C78", dataroom: "#3E5FA8", billing: "#557F3A", compliance: "#9A3E4E" },
+    fonts: { serif: "source-serif", sans: "hanken" },
+    login: {
+      eyebrow: "Mapahex",
+      headline: "Your family's affairs, in one place.",
+      text: "Entities, accounts and documents for the families Mapahex serves.",
+      backdrop: "stone",
+    },
+    legal: { footer: "Mapahex Multi-Family Office", privacyUrl: "#", termsUrl: "#" },
+    kind: "mfo",
+  },
 ];
 
 /** Default workspace names. A tenant can rename any of them in Brand & white label. */

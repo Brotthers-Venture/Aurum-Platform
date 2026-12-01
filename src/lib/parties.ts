@@ -19,6 +19,7 @@
  * administrator invites its own people and clients, into hexagons the tenant itself has.
  */
 import { users, type RoleId } from "./access";
+import type { HexaId } from "./hexa";
 import { people as commsPeople, clients as commsClients } from "./comms";
 import { formations } from "./formation";
 
@@ -36,6 +37,7 @@ export type Tenant = { id: string; name: string; brandPreset: string };
 export const TENANTS: Tenant[] = [
   { id: "northbridge", name: "Northbridge Fiduciary Partners", brandPreset: "northbridge" },
   { id: "halcyon", name: "Halcyon Family Office", brandPreset: "halcyon" },
+  { id: "mapahex", name: "Mapahex", brandPreset: "mapahex" },
 ];
 
 export type Member = {
@@ -52,6 +54,10 @@ export type Member = {
   tenantId?: string;
   /** for employees: their platform role */
   role?: RoleId;
+  /** an explicit list of Hexa rooms and solutions, set on a person's profile; replaces the defaults for their party */
+  hexas?: HexaId[];
+  /** investors: the investor record they act for */
+  investorId?: string;
 };
 
 const GP_ORGS = ["strlex", "arbor", "cordillera", "atlantico"];

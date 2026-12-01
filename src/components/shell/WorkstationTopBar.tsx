@@ -118,7 +118,7 @@ export function WorkstationTopBar({
   useEffect(() => {
     onActivity?.(open !== null);
   }, [open, onActivity]);
-  const { user, member, setPerson } = usePreviewRole();
+  const { user, member, setPerson, canPreview } = usePreviewRole();
   const router = useRouter();
   const [notes, setNotes] = useState<{ items: InboxItem[]; unread: number }>({ items: [], unread: 0 });
 
@@ -324,32 +324,36 @@ export function WorkstationTopBar({
                 ]}
               />
             </div>
-            <div className="mx-1 my-1 h-px bg-d-line-soft" />
-            <div className={menuHead}>Preview as · who is looking</div>
-            <div className="max-h-[240px] overflow-y-auto">
-              {PREVIEW_ORDER.map((party) => (
-                <div key={party}>
-                  <div className="px-2.5 pb-0.5 pt-1.5 text-[10.5px] font-medium text-d-text-3">{PARTY_LABEL[party]}</div>
-                  {MEMBERS.filter((m) => m.party === party && PREVIEW_PEOPLE.includes(m.id)).map((m) => (
-                    <button
-                      key={m.id}
-                      onClick={() => {
-                        setPerson(m.id);
-                        close();
-                        router.push(homeOf(m));
-                      }}
-                      className={cx(menuItem, "h-auto py-1 text-[12.5px]")}
-                    >
-                      <span className="min-w-0 flex-1 text-left">
-                        <span className="block truncate">{m.name}</span>
-                        <span className="block truncate text-[11px] text-d-text-3">{m.role ? roleById(m.role).name : m.orgName}</span>
-                      </span>
-                      {member.id === m.id && <Check size={13} />}
-                    </button>
+            {canPreview && (
+              <>
+                <div className="mx-1 my-1 h-px bg-d-line-soft" />
+                <div className={menuHead}>Preview as · who is looking</div>
+                <div className="max-h-[240px] overflow-y-auto">
+                  {PREVIEW_ORDER.map((party) => (
+                    <div key={party}>
+                      <div className="px-2.5 pb-0.5 pt-1.5 text-[10.5px] font-medium text-d-text-3">{PARTY_LABEL[party]}</div>
+                      {MEMBERS.filter((m) => m.party === party && PREVIEW_PEOPLE.includes(m.id)).map((m) => (
+                        <button
+                          key={m.id}
+                          onClick={() => {
+                            setPerson(m.id);
+                            close();
+                            router.push(homeOf(m));
+                          }}
+                          className={cx(menuItem, "h-auto py-1 text-[12.5px]")}
+                        >
+                          <span className="min-w-0 flex-1 text-left">
+                            <span className="block truncate">{m.name}</span>
+                            <span className="block truncate text-[11px] text-d-text-3">{m.role ? roleById(m.role).name : m.orgName}</span>
+                          </span>
+                          {member.id === m.id && <Check size={13} />}
+                        </button>
+                      ))}
+                    </div>
                   ))}
                 </div>
-              ))}
-            </div>
+              </>
+            )}
             <div className="mx-1 my-1 h-px bg-d-line-soft" />
             <Link href="/admin/access" onClick={close} className={menuItem}>
               <UserCog size={15} className="text-d-text-2" /> Profile and security
