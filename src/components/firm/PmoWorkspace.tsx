@@ -9,19 +9,20 @@ import { solutionById } from "@/lib/solutions";
 import { useSolutions } from "@/components/shell/useSolutions";
 import { Toast, fmtShort, useTab, useToast } from "./kit";
 import { MyWork } from "./MyWork";
+import { MEMBERS } from "@/lib/parties";
+import { supabaseBrowser } from "@/lib/supabase/client";
+import { loadPlanData, loadSamplePlans, saveBoard, saveOwnTasks, type PlanData } from "@/lib/plans-store";
 import { PlanSheet } from "./PlanSheet";
 import { PlanTree } from "./PlanTree";
 import {
   PLAN_TODAY,
   blankPlan,
   folderPath,
-  loadPlans,
   nextDeadline,
   openTasks,
   isWaiting,
   planFolders,
   plans as seedPlans,
-  savePlans,
   summary,
   type Plan,
   type PlanFolder,
@@ -47,23 +48,54 @@ export function PmoWorkspace({ tab: initial, show = "all", startNew = false }: {
   const [planId, setPlanId] = useState<string | null>(initial === "plan" ? seedPlans[0].id : null);
   const [rowId, setRowId] = useState<string | undefined>();
   const [loaded, setLoaded] = useState(false);
-  useEffect(() => {
-    const saved = loadPlans();
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- the browser copy of the plans replaces the seed after hydration
-    if (saved) setPlanData(saved);
-    setLoaded(true);
-  }, []);
-  useEffect(() => {
-    if (loaded) savePlans(planData);
-  }, [planData, loaded]);
+  const [toast, flash] = useToast();
 
   // General partners and tenants see only the plans they are a party to.
   const { member } = usePreviewRole();
-  // Project management (creating and editing plans, board reports) is the platform administrator's alone for now.
-  // Everyone else views: My work, the plans and the open tasks.
+  // Like a monday.com board: the project manager (platform administrator) creates and edits plans and their reports;
+  // the person a task is assigned to updates its status, updates and files; everyone else views.
   const deskState = useDesk();
-  const canManage = deskState.mode === "live" ? deskState.me?.role === "staff_admin" : member.role === MAIN_ADMIN;
-  const [toast, flash] = useToast();
+  const live = deskState.mode === "live";
+  const canManage = live ? deskState.me?.role === "staff_admin" : member.role === MAIN_ADMIN;
+  const viewer = deskState.me?.name ?? member.name;
+
+  // The plans: the shared database when signed in to it, otherwise this browser's copy.
+  const [reload, setReload] = useState(0);
+  const [shared, setShared] = useState(false);
+  useEffect(() => {
+    if (deskState.mode === "connecting") return;
+    let on = true;
+    void loadPlanData(live).then(({ shared: sh, ...d }) => {
+      if (!on) return;
+      setShared(sh);
+      setPlanData(d);
+      setLoaded(true);
+    });
+    return () => {
+      on = false;
+    };
+  }, [live, deskState.mode, reload]);
+  // Who can be assigned: the team (from the database when live), plus each plan's parties.
+  const [people, setPeople] = useState<string[]>(MEMBERS.filter((m) => m.party === "employee").map((m) => m.name));
+  useEffect(() => {
+    if (!live) return;
+    void supabaseBrowser()!
+      .from("profiles")
+      .select("full_name")
+      .then(({ data }) => data?.length && setPeople(data.map((p) => p.full_name as string)));
+  }, [live]);
+  const afterSave = (err: string | null) => {
+    if (err) {
+      flash(err);
+      setReload((r) => r + 1);
+    }
+  };
+  /** The project manager's change to the board. */
+  const commit = (next: PlanData) => {
+    const before = planData;
+    setPlanData(next);
+    void saveBoard(shared, before, next).then(afterSave);
+  };
   const external = member.party !== "employee";
   const orgKey = member.orgName.split(" ")[0].toLowerCase();
   const visiblePlans = external ? planData.plans.filter((p) => p.parties.some((x) => x.name.toLowerCase().includes(orgKey))) : planData.plans;
@@ -79,7 +111,7 @@ export function PmoWorkspace({ tab: initial, show = "all", startNew = false }: {
   };
   const newPlan = () => {
     const p = blankPlan("fund", null);
-    setPlanData((d) => ({ ...d, plans: [...d.plans, p] }));
+    commit({ ...planData, plans: [...planData.plans, p] });
     openPlan(p.id);
   };
   // "New plan" from the hub lands here; opening the plan rewrites the address, so a reload does not add another.
@@ -138,7 +170,7 @@ export function PmoWorkspace({ tab: initial, show = "all", startNew = false }: {
                   selected={plan?.id ?? null}
                   color={C}
                   onChange={(d) => {
-                    setPlanData(d);
+                    commit(d);
                     if (planId && !d.plans.some((p) => p.id === planId)) go("overview");
                   }}
                   onSelect={(id) => openPlan(id)}
@@ -163,16 +195,37 @@ export function PmoWorkspace({ tab: initial, show = "all", startNew = false }: {
             crumbs={crumbs}
             openRowId={rowId}
             readOnly={!canManage}
-            onChange={(rows) => setPlanData((d) => ({ ...d, plans: d.plans.map((p) => (p.id === plan.id ? { ...p, rows } : p)) }))}
+            viewer={viewer}
+            people={people}
+            onChange={(rows) => {
+              const next = { ...planData, plans: planData.plans.map((p) => (p.id === plan.id ? { ...p, rows } : p)) };
+              if (canManage) return commit(next);
+              setPlanData(next);
+              void saveOwnTasks(shared, plan, rows, next).then(afterSave);
+            }}
           />
         ) : external ? (
           <div className="py-16 text-center text-[13px] text-stone-500">Plans you are part of will appear here.</div>
         ) : tab === "tasks" ? (
-          <OpenTasks plans={planData.plans} onOpen={openPlan} initialView={show} />
+          <OpenTasks plans={planData.plans} onOpen={openPlan} initialView={show} me={viewer} mineFirst={!canManage} />
         ) : tab === "reports" && canManage ? (
           <Reports plans={planData.plans} folders={planData.folders} />
         ) : (
-          <Overview plans={planData.plans} folders={planData.folders} onOpen={openPlan} onNew={canManage ? newPlan : undefined} />
+          <Overview
+            plans={planData.plans}
+            folders={planData.folders}
+            onOpen={openPlan}
+            onNew={canManage ? newPlan : undefined}
+            onLoadSamples={
+              shared && canManage && loaded && !planData.plans.length
+                ? async () => {
+                    const err = await loadSamplePlans();
+                    flash(err ?? "Sample plans loaded into the database");
+                    setReload((r) => r + 1);
+                  }
+                : undefined
+            }
+          />
         )}
       </div>
     </div>
@@ -248,7 +301,19 @@ const btn = "flex h-9 items-center gap-1.5 rounded-[10px] px-3 text-[12.5px] fon
 
 /* ───────────────────────── overview ───────────────────────── */
 
-function Overview({ plans, folders, onOpen, onNew }: { plans: Plan[]; folders: PlanFolder[]; onOpen: (id: string) => void; onNew?: () => void }) {
+function Overview({
+  plans,
+  folders,
+  onOpen,
+  onNew,
+  onLoadSamples,
+}: {
+  plans: Plan[];
+  folders: PlanFolder[];
+  onOpen: (id: string) => void;
+  onNew?: () => void;
+  onLoadSamples?: () => void;
+}) {
   // only the solutions this firm's umbrella runs
   const offered = useSolutions();
   const all = plans.flatMap((p) => p.rows);
@@ -274,6 +339,14 @@ function Overview({ plans, folders, onOpen, onNew }: { plans: Plan[]; folders: P
           )
         }
       />
+      {onLoadSamples && (
+        <div className="mt-4 flex items-center justify-between gap-3 rounded-[12px] border border-stone-200 bg-white px-5 py-4">
+          <p className="text-[12.5px] text-stone-600">The shared database has no plans yet. Start with the sample plans, or create a new one.</p>
+          <button onClick={onLoadSamples} className="h-9 shrink-0 rounded-[10px] border border-stone-300 px-3 text-[12.5px] font-semibold text-ink-900 hover:border-ink-900">
+            Load the sample plans
+          </button>
+        </div>
+      )}
       <Figures
         items={[
           ["Plans", plans.length],
@@ -366,13 +439,28 @@ const VIEWS: [TaskView, string][] = [
   ["waiting", "Waiting on others"],
 ];
 
-function OpenTasks({ plans, onOpen, initialView }: { plans: Plan[]; onOpen: (plan: string, row?: string) => void; initialView: TaskView }) {
+function OpenTasks({
+  plans,
+  onOpen,
+  initialView,
+  me,
+  mineFirst,
+}: {
+  plans: Plan[];
+  onOpen: (plan: string, row?: string) => void;
+  initialView: TaskView;
+  me: string;
+  /** team members start on their own tasks; the project manager on everyone's */
+  mineFirst: boolean;
+}) {
   const [q, setQ] = useState("");
-  const [who, setWho] = useState("all");
+  const name = (n?: string) => (n ?? "").replace(/\s*\(.*\)\s*$/, "").trim();
+  const [picked, setWho] = useState<string | null>(null);
+  const who = picked ?? (mineFirst ? name(me) : "all");
   const [view, setView] = useState<TaskView>(initialView);
   const all = openTasks(plans).filter((t) => (view === "week" ? t.days !== null && t.days >= 0 && t.days <= 7 : view === "waiting" ? isWaiting(t) : true));
-  const owners = [...new Set(all.map((t) => t.row.owner).filter(Boolean) as string[])].sort();
-  const list = all.filter((t) => (who === "all" || t.row.owner === who) && (!q || `${t.row.title} ${t.plan.name}`.toLowerCase().includes(q.toLowerCase())));
+  const owners = [...new Set([...all.map((t) => name(t.row.owner)).filter(Boolean), ...(mineFirst ? [name(me)] : [])])].sort();
+  const list = all.filter((t) => (who === "all" || name(t.row.owner) === who) && (!q || `${t.row.title} ${t.plan.name}`.toLowerCase().includes(q.toLowerCase())));
   const buckets: [string, typeof list][] = [
     ["Overdue", list.filter((t) => t.days !== null && t.days < 0)],
     ["Due in the next 7 days", list.filter((t) => t.days !== null && t.days >= 0 && t.days <= 7)],
