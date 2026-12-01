@@ -1,6 +1,6 @@
 "use client";
 
-import { AtSign, CalendarDays, Plus, ChevronDown, FilePen, Hash, Inbox, Layers, PenSquare, UserRoundCheck, X } from "lucide-react";
+import { Archive, AtSign, CalendarDays, Plus, ChevronDown, FilePen, Hash, Inbox, Layers, PenSquare, UserRoundCheck, X } from "lucide-react";
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { cx } from "@/components/ui";
@@ -10,6 +10,7 @@ import { VIEWER, directLabel, matchesFilters, personName } from "@/lib/chat";
 import { HexDot, useHomes } from "./homes";
 import { counts, unread } from "@/lib/chat-store";
 import { useChat, type Nav } from "./context";
+import { usePreviewRole } from "@/components/admin/PreviewRole";
 import { Avatar, Kbd } from "./ui";
 
 function Row({
@@ -78,6 +79,9 @@ function Group({ title, children, action }: { title: string; children: ReactNode
 
 export function Sidebar({ brandName, onClose }: { brandName: string; onClose: () => void }) {
   const { s, nav, setNav, openNew, openCmd, openNewConversation } = useChat();
+  // Groups and channels are created by the firm only; sponsors and tenants talk in the ones they are added to.
+  const firm = usePreviewRole().member.party === "employee";
+  const archived = s.channels.filter((ch) => ch.archived);
   const homes = useHomes();
   const { brand } = useBrand();
   const c = counts(s);
@@ -136,7 +140,7 @@ export function Sidebar({ brandName, onClose }: { brandName: string; onClose: ()
           ))}
         </Group>
 
-        <Group title="Channels" action={<AddButton label="New channel" onClick={() => openNewConversation("channel")} />}>
+        <Group title="Channels" action={firm ? <AddButton label="New channel" onClick={() => openNewConversation("channel")} /> : undefined}>
           {/* Channels are filed under the Hexa room or solution they belong to, in the room's colour. */}
           {[...homes, { id: "", name: "Firm-wide", color: "var(--d-text-3)", href: "" }].map((h) => {
             const list = s.channels.filter((ch) => !ch.external && !ch.archived && (ch.home ?? "") === h.id);
@@ -185,7 +189,7 @@ export function Sidebar({ brandName, onClose }: { brandName: string; onClose: ()
             })}
         </Group>
 
-        <Group title="Direct messages" action={<AddButton label="New group message" onClick={() => openNewConversation("group")} />}>
+        <Group title="Direct messages" action={firm ? <AddButton label="New group message" onClick={() => openNewConversation("group")} /> : undefined}>
           {s.directs.map((d) => {
             const other = d.members.find((m) => m !== VIEWER) ?? VIEWER;
             const group = d.members.length > 2;
@@ -211,6 +215,15 @@ export function Sidebar({ brandName, onClose }: { brandName: string; onClose: ()
             );
           })}
         </Group>
+
+        {archived.length > 0 && (
+          // Closed channels: read-only, history kept. The full record is in Compliance → Records → Communications.
+          <Group title="Archive">
+            {archived.map((ch) => (
+              <Row key={ch.id} active={is({ kind: "conv", id: ch.id })} onClick={() => setNav({ kind: "conv", id: ch.id })} icon={<Archive size={14} />} label={ch.name} />
+            ))}
+          </Group>
+        )}
       </nav>
       <div className="flex shrink-0 items-center justify-between border-t border-d-line-soft px-4 py-2.5 text-[11.5px] text-d-text-3">
         <span className="truncate">

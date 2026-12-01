@@ -160,9 +160,14 @@ export const HEXAS: Hexa[] = [
     href: "/admin/compliance",
     base: "/admin/compliance",
     badge: badgeOf("compliance"),
-    pages: fromRing("compliance"),
+    pages: [
+      ...fromRing("compliance"),
+      { label: "Policies", href: "/admin/compliance?tab=policies" },
+      { label: "Training", href: "/admin/compliance?tab=training" },
+      { label: "Access reviews", href: "/admin/compliance?tab=reviews" },
+    ],
   },
-  { id: "pmo", firm: "pmo", name: "PMO", color: FIRM.pmo, href: "/admin/pmo", base: "/admin/pmo", badge: badgeOf("pmo"), pages: fromRing("pmo") },
+  { id: "pmo", firm: "pmo", name: "Workflow", color: FIRM.pmo, href: "/admin/pmo", base: "/admin/pmo", badge: badgeOf("pmo"), pages: fromRing("pmo") },
   { id: "sales", firm: "sales", name: "Sales", color: FIRM.sales, href: "/admin/sales", base: "/admin/sales", badge: badgeOf("sales"), pages: fromRing("sales") },
 ];
 

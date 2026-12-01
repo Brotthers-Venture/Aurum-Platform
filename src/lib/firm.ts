@@ -9,6 +9,7 @@ import { salesCounts } from "./sales";
 import { pmoCounts } from "./plans";
 import { dataroomCounts } from "./dataroom";
 import { complianceCounts } from "./compliance";
+import { seedComplianceCount } from "./desk";
 import { concourseCounts } from "./concourse";
 
 export type RingItem = { id: string; label: [string, string?]; sub: string; alert?: boolean; href: string };
@@ -19,6 +20,7 @@ const p = pmoCounts();
 const d = dataroomCounts();
 const b = billingCounts();
 const c = complianceCounts();
+const desk = seedComplianceCount();
 const unread = totalUnread();
 const cc = concourseCounts();
 
@@ -43,17 +45,17 @@ export const firmModules: FirmModule[] = [
   },
   {
     id: "pmo",
-    name: "Project management office",
+    name: "Workflow",
     color: FIRM.pmo,
     href: "/admin/pmo",
     badge: p.attention,
     badgeLabel: p.attention === 1 ? "plan needs attention" : "plans need attention",
     ring: [
-      { id: "overview", label: ["Overview"], sub: plural(p.plans, "plan", "plans"), href: "/admin/pmo" },
+      { id: "mine", label: ["My work"], sub: "What is yours now", href: "/admin/pmo" },
       { id: "tasks", label: ["Open", "tasks"], sub: p.overdue ? `${p.overdue} overdue` : `${p.dueWeek} this week`, alert: p.overdue > 0, href: "/admin/pmo?tab=tasks" },
       { id: "week", label: ["Due this", "week"], sub: plural(p.dueWeek, "task", "tasks"), href: "/admin/pmo?tab=tasks&show=week" },
       { id: "waiting", label: ["Waiting on", "others"], sub: plural(p.waiting, "task", "tasks"), alert: p.waiting > 0, href: "/admin/pmo?tab=tasks&show=waiting" },
-      { id: "new", label: ["New plan"], sub: "Start a plan", href: "/admin/pmo?tab=new" },
+      { id: "overview", label: ["Plans"], sub: plural(p.plans, "plan", "plans"), href: "/admin/pmo?tab=overview" },
       { id: "reports", label: ["Reports"], sub: "PDF for the board", href: "/admin/pmo?tab=reports" },
     ],
   },
@@ -116,20 +118,14 @@ export const firmModules: FirmModule[] = [
     name: "Compliance",
     color: FIRM.compliance,
     href: "/admin/compliance",
-    badge: c.overdue + c.alerts,
+    badge: desk + c.overdue + c.alerts,
     badgeLabel: "items need attention",
     ring: [
+      { id: "approvals", label: ["Approvals"], sub: desk ? `${desk} waiting` : "None waiting", alert: desk > 0, href: "/admin/compliance?tab=approvals" },
+      { id: "records", label: ["Records"], sub: "Issued and decided", href: "/admin/compliance?tab=records" },
+      { id: "communications", label: ["Communications"], sub: "Every message kept", href: "/admin/compliance?tab=communications" },
       { id: "calendar", label: ["Calendar"], sub: `${c.due30} due in 30 days`, alert: c.overdue > 0, href: "/admin/compliance?tab=calendar" },
       { id: "screening", label: ["Screening"], sub: `${c.alerts} to review`, alert: c.alerts > 0, href: "/admin/compliance?tab=screening" },
-      { id: "policies", label: ["Policies"], sub: c.policies ? `${c.policies} to review` : "Up to date", alert: c.policies > 0, href: "/admin/compliance?tab=policies" },
-      {
-        id: "training",
-        label: ["Training"],
-        sub: c.trainingOverdue ? `${c.trainingOverdue} overdue` : "On track",
-        alert: c.trainingOverdue > 0,
-        href: "/admin/compliance?tab=training",
-      },
-      { id: "reviews", label: ["Access", "reviews"], sub: `${c.reviewsDone} of ${c.reviews} done`, href: "/admin/compliance?tab=reviews" },
       { id: "audit", label: ["Audit log"], sub: "Append-only", href: "/admin/compliance?tab=audit" },
     ],
   },

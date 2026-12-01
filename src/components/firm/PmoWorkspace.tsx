@@ -1,13 +1,14 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
-import { AlertCircle, CheckCircle2, Clock3, FileText, Hash, LayoutList, ListChecks, Plus, Search } from "lucide-react";
+import { AlertCircle, CheckCircle2, Clock3, FileText, Hash, Inbox, LayoutList, ListChecks, Plus, Search } from "lucide-react";
 import Link from "next/link";
 import { cx } from "@/components/ui";
 import { FIRM } from "@/lib/firm-colors";
 import { solutionById } from "@/lib/solutions";
 import { useSolutions } from "@/components/shell/useSolutions";
-import { fmtShort, useTab } from "./kit";
+import { Toast, fmtShort, useTab, useToast } from "./kit";
+import { MyWork } from "./MyWork";
 import { PlanSheet } from "./PlanSheet";
 import { PlanTree } from "./PlanTree";
 import {
@@ -28,11 +29,11 @@ import {
 } from "@/lib/plans";
 import { usePreviewRole } from "@/components/admin/PreviewRole";
 
-/* The PMO runs on one thing: project plans. Overview, Open tasks and Reports are views computed
-   from the plans, so there is nothing to keep in sync and nothing to enter twice. */
+/* Workflow (the PMO room) runs on project plans and the approval chain. My work, Open tasks and Reports are views
+   computed from them, so there is nothing to keep in sync and nothing to enter twice. */
 
 const C = FIRM.pmo;
-export type PmoTab = "overview" | "tasks" | "reports" | "plan";
+export type PmoTab = "mine" | "overview" | "tasks" | "reports" | "plan";
 export type TaskView = "all" | "week" | "waiting";
 
 const STATUS_TEXT: Record<PlanStatus, string> = { Completed: "#1F7A45", "In progress": "#2A64A0", "Not started": "#5B7592", Blocked: "#B3261E", "On hold": "#A86A0B" };
@@ -56,10 +57,11 @@ export function PmoWorkspace({ tab: initial, show = "all", startNew = false }: {
 
   // General partners and tenants see only the plans they are a party to.
   const { member } = usePreviewRole();
+  const [toast, flash] = useToast();
   const external = member.party !== "employee";
   const orgKey = member.orgName.split(" ")[0].toLowerCase();
   const visiblePlans = external ? planData.plans.filter((p) => p.parties.some((x) => x.name.toLowerCase().includes(orgKey))) : planData.plans;
-  const plan = tab === "plan" || external ? (visiblePlans.find((p) => p.id === planId) ?? (external ? visiblePlans[0] : undefined)) : undefined;
+  const plan = tab === "plan" || (external && tab !== "mine") ? (visiblePlans.find((p) => p.id === planId) ?? (external ? visiblePlans[0] : undefined)) : undefined;
   const crumbs = plan ? [solutionById(plan.solution)?.name ?? plan.solution, ...folderPath(planData.folders, plan.folder).map((f) => f.name)] : [];
 
   const open = openTasks(planData.plans);
@@ -88,7 +90,7 @@ export function PmoWorkspace({ tab: initial, show = "all", startNew = false }: {
   return (
     <div className="-mx-8 -mt-4 flex min-h-[calc(100vh-64px)]">
       <aside className="w-[260px] shrink-0 border-r border-stone-200 px-3 py-5">
-        <div className="px-2 text-[13px] font-semibold text-ink-900">Project management</div>
+        <div className="px-2 text-[13px] font-semibold text-ink-900">Workflow</div>
         {!external && (
           // the room's own channel in Concourse
           <Link href="/admin/communication?c=ch-pmo" className="mt-1 flex items-center gap-1.5 px-2 text-[12px] text-stone-500 hover:text-ink-900">
@@ -97,16 +99,29 @@ export function PmoWorkspace({ tab: initial, show = "all", startNew = false }: {
         )}
         {external ? (
           <>
+            <div className="mt-6 space-y-0.5">
+              <RailItem icon={<Inbox size={14} />} label="My work" on={tab === "mine"} onClick={() => go("mine")} />
+            </div>
             <Heading>Your plans</Heading>
             {visiblePlans.map((p) => (
-              <RailItem key={p.id} icon={<LayoutList size={14} />} label={p.name} on={plan?.id === p.id} onClick={() => setPlanId(p.id)} />
+              <RailItem
+                key={p.id}
+                icon={<LayoutList size={14} />}
+                label={p.name}
+                on={tab !== "mine" && plan?.id === p.id}
+                onClick={() => {
+                  setPlanId(p.id);
+                  setTab("plan");
+                }}
+              />
             ))}
             {!visiblePlans.length && <p className="px-2 py-3 text-[12px] leading-relaxed text-stone-500">No plans include {member.orgName} yet.</p>}
           </>
         ) : (
           <>
             <div className="mt-6 space-y-0.5">
-              <RailItem icon={<LayoutList size={14} />} label="Overview" count={planData.plans.length} on={tab === "overview"} onClick={() => go("overview")} />
+              <RailItem icon={<Inbox size={14} />} label="My work" on={tab === "mine"} onClick={() => go("mine")} />
+              <RailItem icon={<LayoutList size={14} />} label="Plans" count={planData.plans.length} on={tab === "overview"} onClick={() => go("overview")} />
               <RailItem icon={<ListChecks size={14} />} label="Open tasks" count={open.length} alert={overdue > 0} on={tab === "tasks"} onClick={() => go("tasks")} />
               <RailItem icon={<FileText size={14} />} label="Reports" on={tab === "reports"} onClick={() => go("reports")} />
             </div>
@@ -126,7 +141,10 @@ export function PmoWorkspace({ tab: initial, show = "all", startNew = false }: {
       </aside>
 
       <div className="min-w-0 flex-1 px-7 py-5">
-        {plan ? (
+        <Toast text={toast} />
+        {tab === "mine" ? (
+          <MyWork plans={visiblePlans} onOpen={openPlan} me={member.name} external={external} flash={flash} />
+        ) : plan ? (
           <PlanSheet
             key={plan.id}
             plan={plan}

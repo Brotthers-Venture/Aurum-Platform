@@ -20,11 +20,13 @@ import {
   type Deadline,
 } from "@/lib/compliance";
 import { ScreeningCases, useCases } from "./ScreeningCases";
+import { Approvals, Communications, Records } from "./ComplianceDesk";
+import { openCount, useDesk } from "@/lib/desk";
 import { kycRefreshes, KYC_REFRESH_DAYS } from "@/lib/screening";
 import { ActionButton, Card, GhostButton, Kpi, ModuleHeader, ModuleTabs, Pill, Toast, daysUntil, fmtDate, fmtShort, td, th, useTab, useToast } from "./kit";
 
 const C = FIRM.compliance;
-export type ComplianceTab = "calendar" | "policies" | "training" | "screening" | "reviews" | "audit";
+export type ComplianceTab = "approvals" | "records" | "communications" | "calendar" | "policies" | "training" | "screening" | "reviews" | "audit";
 const ME = "Managing Partner";
 
 export function ComplianceWorkspace({ tab: initial }: { tab: ComplianceTab }) {
@@ -55,6 +57,7 @@ export function ComplianceWorkspace({ tab: initial }: { tab: ComplianceTab }) {
   const [alerts, setAlerts] = useState<Alert[]>(seedAlerts);
   const [reviews, setReviews] = useState(seedReviews);
   const [toast, flash] = useToast();
+  const deskState = useDesk();
 
   const open = deadlines.filter((d) => d.status !== "Filed");
   const months = [...new Set(deadlines.map((d) => d.due.slice(0, 7)))].sort();
@@ -69,6 +72,9 @@ export function ComplianceWorkspace({ tab: initial }: { tab: ComplianceTab }) {
         tab={tab}
         setTab={setTab}
         tabs={[
+          { id: "approvals", label: "Approvals", count: openCount(deskState) },
+          { id: "records", label: "Records" },
+          { id: "communications", label: "Communications" },
           { id: "calendar", label: "Calendar", count: open.length },
           { id: "policies", label: "Policies" },
           { id: "training", label: "Training" },
@@ -78,6 +84,9 @@ export function ComplianceWorkspace({ tab: initial }: { tab: ComplianceTab }) {
         ]}
       />
       <div className="mt-6 space-y-5">
+        {tab === "approvals" && <Approvals color={C} flash={flash} />}
+        {tab === "records" && <Records />}
+        {tab === "communications" && <Communications flash={flash} />}
         {tab === "calendar" && (
           <>
             <div className="grid grid-cols-4 gap-4">

@@ -7,6 +7,7 @@ const APP: Record<string, string> = {
   Treasury: "billing",
   Compliance: "compliance",
   "Project management office": "pmo",
+  Workflow: "pmo",
   Sales: "sales",
 };
 

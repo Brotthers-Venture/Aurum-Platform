@@ -5,7 +5,7 @@ import { ComplianceWorkspace, type ComplianceTab } from "@/components/firm/Compl
 
 export const metadata: Metadata = { title: "Compliance" };
 
-const tabs: ComplianceTab[] = ["calendar", "policies", "training", "screening", "reviews", "audit"];
+const tabs: ComplianceTab[] = ["approvals", "records", "communications", "calendar", "policies", "training", "screening", "reviews", "audit"];
 
 export default function Page({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   return (
@@ -19,6 +19,6 @@ export default function Page({ searchParams }: { searchParams: Promise<{ tab?: s
 
 async function Body({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   const { tab } = await searchParams;
-  const t = tabs.includes(tab as ComplianceTab) ? (tab as ComplianceTab) : "calendar";
+  const t = tabs.includes(tab as ComplianceTab) ? (tab as ComplianceTab) : "approvals";
   return <ComplianceWorkspace key={t} tab={t} />;
 }

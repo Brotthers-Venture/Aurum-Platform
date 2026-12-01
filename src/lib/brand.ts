@@ -157,7 +157,7 @@ export const PRESETS: Brand[] = [
 /** Default workspace names. A tenant can rename any of them in Brand & white label. */
 export const MODULE_DEFAULTS: Record<FirmId, string> = {
   sales: "Sales",
-  pmo: "PMO",
+  pmo: "Workflow",
   communication: "Concourse",
   dataroom: "Data rooms",
   billing: "Treasury",

@@ -611,7 +611,13 @@ export function Detail({ onMenu }: { onMenu: () => void }) {
             <div className="min-h-0 flex-1 overflow-y-auto">
               <Timeline where={nav.id} />
             </div>
-            <Composer key={nav.id} where={nav.id} />
+            {ch?.archived ? (
+              <p className="shrink-0 border-t border-d-line px-4 py-3 text-[12.5px] text-d-text-3">
+                Archived channel: read only. Its full history is kept in Compliance, under Records → Communications.
+              </p>
+            ) : (
+              <Composer key={nav.id} where={nav.id} />
+            )}
           </div>
           {thread && <ThreadPanel id={thread} />}
         </div>

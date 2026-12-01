@@ -21,7 +21,7 @@ export type Source = "fund" | "pmo" | "compliance" | "billing" | "dataroom" | "s
 export const SOURCES: { id: Source; label: string; color: string }[] = [
   { id: "meeting", label: "Meetings", color: "var(--module-communication, #1F8A84)" },
   { id: "fund", label: "Funds", color: "var(--tenant-accent)" },
-  { id: "pmo", label: "PMO", color: "var(--module-pmo, #8A4A9E)" },
+  { id: "pmo", label: "Workflow", color: "var(--module-pmo, #8A4A9E)" },
   { id: "compliance", label: "Compliance", color: "var(--module-compliance, #9B2F3F)" },
   { id: "billing", label: "Treasury", color: "var(--module-billing, #4F8A2B)" },
   { id: "dataroom", label: "Data rooms", color: "var(--module-dataroom, #3558C0)" },
