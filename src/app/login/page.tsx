@@ -85,7 +85,7 @@ export default function LoginPage() {
           </p>
         )}
 
-        <Button type="submit" variant="door" size="lg" className="w-full" disabled={busy}>
+        <Button type="submit" variant="primary" size="lg" className="w-full" disabled={busy}>
           {busy ? "Verifying…" : "Continue"}
         </Button>
       </form>

@@ -61,7 +61,7 @@ export function EntranceSignIn({ id }: { id: string }) {
               <input type="password" autoComplete="current-password" className={inputClass} defaultValue="" />
             </Field>
             {error && <p className="text-[12.5px] text-[#9A4422]">{error}</p>}
-            <Button type="submit" variant="door" size="lg" className="w-full">
+            <Button type="submit" variant="primary" size="lg" className="w-full">
               Continue
             </Button>
           </form>

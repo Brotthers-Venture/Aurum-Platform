@@ -5,7 +5,7 @@ export function cx(...c: (string | false | null | undefined)[]) {
   return c.filter(Boolean).join(" ");
 }
 
-type ButtonVariant = "primary" | "secondary" | "ghost" | "gold" | "brand" | "aurum" | "door";
+type ButtonVariant = "primary" | "secondary" | "ghost" | "gold" | "brand" | "aurum";
 
 const buttonBase =
   "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-[3px] text-[13px] font-semibold tracking-[0.01em] transition-colors disabled:opacity-50 disabled:pointer-events-none";
@@ -17,8 +17,6 @@ const buttonVariants: Record<ButtonVariant, string> = {
   brand: "bg-brand text-brand-ink hover:opacity-90",
   /** Aurum logo gold, navy text — reserved for Aurum's own sign-in */
   aurum: "bg-[var(--tenant-accent)] text-[var(--tenant-accent-ink)] shadow-[0_6px_16px_-8px_rgba(0,0,0,0.35)] hover:brightness-[0.95]",
-  /** the sign-in door: the brand's accent as an edge and a tint, not a fill */
-  door: "rounded-[8px] border border-[color-mix(in_srgb,var(--tenant-accent)_65%,transparent)] bg-[color-mix(in_srgb,var(--tenant-accent)_10%,transparent)] text-d-text hover:bg-[color-mix(in_srgb,var(--tenant-accent)_18%,transparent)]",
 };
 const buttonSizes = { sm: "h-8 px-3", md: "h-9 px-4", lg: "h-11 px-5 text-[14px]" };
 

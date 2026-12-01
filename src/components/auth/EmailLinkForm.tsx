@@ -50,7 +50,7 @@ export function EmailLinkForm({ next }: { next: string; variant?: "brand" | "aur
         <p className="text-[14px] text-ink-900">
           Signed in as <span className="font-semibold">{session}</span>.
         </p>
-        <Button variant="door" size="lg" className="mt-5 w-full" onClick={() => go(next)}>
+        <Button variant="primary" size="lg" className="mt-5 w-full" onClick={() => go(next)}>
           Continue
         </Button>
         <button
@@ -133,7 +133,7 @@ export function EmailLinkForm({ next }: { next: string; variant?: "brand" | "aur
             {error}
           </p>
         )}
-        <Button type="submit" variant="door" size="lg" className="w-full" disabled={busy}>
+        <Button type="submit" variant="primary" size="lg" className="w-full" disabled={busy}>
           {busy ? "Signing in…" : "Sign in"}
         </Button>
       </form>

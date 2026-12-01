@@ -42,7 +42,7 @@ export default function SetPasswordPage() {
       ) : done ? (
         <>
           <p className="mt-2 text-[13.5px] text-stone-600">Password saved. From now on, sign in with {who} and this password.</p>
-          <Button variant="door" size="lg" className="mt-6 w-full" onClick={() => router.push("/admin")}>
+          <Button variant="primary" size="lg" className="mt-6 w-full" onClick={() => router.push("/admin")}>
             Continue
           </Button>
         </>
@@ -77,7 +77,7 @@ export default function SetPasswordPage() {
               {error}
             </p>
           )}
-          <Button type="submit" variant="door" size="lg" className="w-full" disabled={busy}>
+          <Button type="submit" variant="primary" size="lg" className="w-full" disabled={busy}>
             {busy ? "Saving…" : "Save password"}
           </Button>
         </form>
