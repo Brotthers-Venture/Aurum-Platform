@@ -6,7 +6,6 @@ import type { ReactNode } from "react";
 import { AurumLogo } from "@/components/brand/Logo";
 import { LoginStage } from "./LoginStage";
 import { BrandField } from "./BrandField";
-import { useMotionAllowed } from "./useMotionAllowed";
 import { useTheme } from "@/components/shell/ThemeProvider";
 import { useBrand } from "@/components/brand/BrandProvider";
 import type { Brand } from "@/lib/brand";
@@ -58,7 +57,6 @@ export function Backdrop({ brand }: { brand: Brand }) {
 export function AuthShell({ children, entrance = "firm" }: { children: ReactNode; entrance?: string }) {
   const { brand } = useBrand();
   const { theme } = useTheme();
-  const motion = useMotionAllowed(brand.ambientMotion);
   const look = resolveLook(brand, entrance);
   // pictures and the deep backdrops always carry white type; the brand field follows the theme
   const tone = look.backdrop === "field" ? (theme === "light" ? "light" : "dark") : "dark";
@@ -66,7 +64,8 @@ export function AuthShell({ children, entrance = "firm" }: { children: ReactNode
     <LoginStage
       sharp={look.backdrop !== "gold"}
       tone={tone}
-      background={<EntranceBackdrop brand={brand} look={look} tone={tone} still={!motion} />}
+      // the sign-in backdrop stays still: nothing should move while someone is entering a password
+      background={<EntranceBackdrop brand={brand} look={look} tone={tone} still />}
       logo={<AurumLogo variant={tone === "light" ? "dark" : "white"} height={44} priority />}
       statement={
         <>
