@@ -179,7 +179,21 @@ export const schedules: Record<string, FundEvent[]> = {
     { t: "call", number: 1, notice: "2025-07-15", due: "2025-07-29", investments: [{ name: "Initial portfolio", amount: 5_115_000 }], organizational: 360_000 },
     { t: "call", number: 2, notice: "2026-03-02", due: "2026-03-16", investments: [{ name: "Follow-on investments", amount: 4_380_000 }] },
     { t: "val", date: "2026-06-30", amount: 520_000, memo: "Q2 2026 valuation" },
-    { t: "call", number: 3, notice: "2026-11-24", due: "2026-12-09", investments: [{ name: "New investments — Q4 2026", amount: 3_650_000 }], draft: true },
+    // Sample arrears: Lakeshore did not fund Call No. 3; a final notice went out on 9 Oct 2026 (see lib/defaults).
+    {
+      t: "call",
+      number: 3,
+      notice: "2026-09-22",
+      due: "2026-10-06",
+      investments: [{ name: "Follow-on investments — Q3 2026", amount: 2_190_000 }],
+      paid: [
+        { investorId: "inv-vasconcelos", date: "2026-10-05" },
+        { investorId: "inv-ferreira", date: "2026-10-06" },
+        { investorId: "inv-sterling", date: "2026-10-02" },
+        { investorId: "inv-calloway", date: "2026-10-06" },
+      ],
+    },
+    { t: "call", number: 4, notice: "2026-11-24", due: "2026-12-09", investments: [{ name: "New investments — Q4 2026", amount: 3_650_000 }], draft: true },
   ],
   "stx-brazil-housing": [
     { t: "call", number: 1, notice: "2024-10-14", due: "2024-10-28", investments: [{ name: "Land and permits — São Paulo state", amount: 7_150_000 }], organizational: 250_000 },

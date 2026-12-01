@@ -130,7 +130,7 @@ const longDay = (iso: string) => {
 
 const c7 = call("cordillera-infra-i", 7);
 const c2 = call("atlantico-vp-ii", 2);
-const c3 = call("stx-anchor", 3);
+const c3 = call("stx-anchor", 4);
 const c4 = call("meridian-cvc", 4);
 const ferreira = profileChangeRequests.find((p) => p.id === "pcr-311")!;
 const prado = profileChangeRequests.find((p) => p.id === "pcr-307")!;
@@ -174,8 +174,8 @@ export const seedMatters: Matter[] = [
   },
   {
     id: "mt-cc3",
-    ref: "CC-3",
-    title: "Capital Call No. 3 — approval",
+    ref: "CC-4",
+    title: "Capital Call No. 4 — approval",
     status: "Awaiting approval",
     priority: "Normal",
     owner: "luiza",
@@ -500,7 +500,7 @@ export const seedMessages: ChatMessage[] = [
   msg("mt-cc2", "ana", "2026-11-24T12:20:00Z", "The Kora and Trama amounts match our investment committee minutes."),
 
   // CC-3
-  ev("mt-cc3", "luiza", "2026-11-24T10:00:00Z", `drafted Capital Call No. 3 — ${money(c3.amount)}, due ${longDay(c3.dueDate)}`),
+  ev("mt-cc3", "luiza", "2026-11-24T10:00:00Z", `drafted Capital Call No. 4 — ${money(c3.amount)}, due ${longDay(c3.dueDate)}`),
   msg(
     "mt-cc3",
     "luiza",
@@ -508,7 +508,7 @@ export const seedMessages: ChatMessage[] = [
     `Draft for ${c3.investments[0].name}: ${money(c3.amount)} across ${c3.allocations.length} partners. Allocation attached. @rafael can you be second approver?`,
     {
       mentions: ["rafael"],
-      attachments: [{ name: "Capital Call No. 3 — allocation.xlsx", size: 84_000, type: "xlsx" }],
+      attachments: [{ name: "Capital Call No. 4 — allocation.xlsx", size: 84_000, type: "xlsx" }],
     },
   ),
   ev("mt-cc3", "luiza", "2026-11-24T10:05:00Z", "requested approval"),

@@ -9,6 +9,7 @@ import { SecondReview } from "@/components/spine/SecondReview";
 import { TODAY } from "@/lib/accounting/engine";
 import { bankAccounts, capitalCalls, fundById, investorById } from "@/lib/data";
 import { useBooks } from "@/lib/economics";
+import { recordOf, stageOf, STAGE_LABEL, useDefaults, type DefaultRecord, type Stage } from "@/lib/defaults";
 import { date, money, pct } from "@/lib/format";
 
 /** One capital call, with the fund's share classes applied to its management fee. */
@@ -24,6 +25,9 @@ export function CapitalCallView({ id }: { id: string }) {
   const paidCount = call.allocations.filter((a) => a.paid > 0).length;
   const overdueFlag = call.dueDate < TODAY;
   const classed = call.allocations.some((a) => a.fee !== undefined);
+  // partners behind on this call, and where each stands: past due, final notice, in default
+  const defaults = useDefaults();
+  const late = call.allocations.some((a) => !["paid", "open"].includes(stageOf(call, a, recordOf(defaults, call.id, a.investorId), TODAY)));
 
   const approvals = [
     ["Prepared", "L. Andrade · Fund Services", call.noticeDate, true],
@@ -48,6 +52,7 @@ export function CapitalCallView({ id }: { id: string }) {
               <th>Received on</th>
               <th>Bank match</th>
               <th>Status</th>
+              {late && <th>Late payment</th>}
             </tr>
           </thead>
           <tbody>
@@ -74,6 +79,16 @@ export function CapitalCallView({ id }: { id: string }) {
                   <td>
                     <Status value={call.status === "Draft" ? "Draft" : paid ? "Funded" : overdueFlag ? "Overdue" : "Outstanding"} />
                   </td>
+                  {late && (
+                    <td>
+                      <LateCell
+                        callId={call.id}
+                        investorId={a.investorId}
+                        stage={stageOf(call, a, recordOf(defaults, call.id, a.investorId), TODAY)}
+                        r={recordOf(defaults, call.id, a.investorId)}
+                      />
+                    </td>
+                  )}
                 </tr>
               );
             })}
@@ -208,6 +223,50 @@ export function CapitalCallView({ id }: { id: string }) {
           </Panel>
         </aside>
       </div>
+    </div>
+  );
+}
+
+function LateCell({ callId, investorId, stage, r }: { callId: string; investorId: string; stage: Stage; r?: DefaultRecord }) {
+  if (stage === "paid" || stage === "open") return <span className="text-stone-400">—</span>;
+  const href = (k: "final" | "default") => `/notices/${callId}/${k}/${investorId}`;
+  const link = "font-semibold text-ink-900 underline-offset-4 hover:underline";
+  return (
+    <div className="min-w-[200px] text-[12px] leading-snug">
+      <div className={stage === "default" || stage === "expired" ? "font-semibold text-[#b4232c]" : "font-semibold text-ink-900"}>{STAGE_LABEL[stage]}</div>
+      {stage === "overdue" && (
+        <Link href={href("final")} className={link}>
+          Prepare final notice
+        </Link>
+      )}
+      {stage === "cure" && r?.final && (
+        <div className="text-stone-500">
+          {date(r.final.date)} · cure by {date(r.final.cureDeadline)} ·{" "}
+          <Link href={href("final")} className={link}>
+            View
+          </Link>
+        </div>
+      )}
+      {stage === "expired" && r?.final && (
+        <div className="text-stone-500">
+          Deadline {date(r.final.cureDeadline)} ·{" "}
+          <Link href={href("default")} className={link}>
+            Prepare notice of default
+          </Link>
+        </div>
+      )}
+      {stage === "default" && r?.notice && (
+        <div className="text-stone-500">
+          Since {date(r.notice.date)} ·{" "}
+          <Link href={href("final")} className={link}>
+            Final notice
+          </Link>{" "}
+          ·{" "}
+          <Link href={href("default")} className={link}>
+            Notice of default
+          </Link>
+        </div>
+      )}
     </div>
   );
 }

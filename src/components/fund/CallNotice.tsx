@@ -6,8 +6,8 @@ import { useBrand } from "@/components/brand/BrandProvider";
 import { SERIF } from "@/lib/brand";
 import type { Notice } from "@/lib/capital-notice";
 
-const amt = (v: number) => v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const longDate = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
+export const amt = (v: number) => v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+export const longDate = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
 
 /** A value the records do not hold yet. It prints as a marked gap, so an unfinished notice cannot pass for a final one. */
 function Missing({ children }: { children: ReactNode }) {
@@ -18,7 +18,15 @@ function Missing({ children }: { children: ReactNode }) {
  * One capital call notice on a US Letter sheet, issued by the firm as administrator. The firm's logo and name come
  * from the tenant brand, never the GP's.
  */
-export function CallNotice({ n }: { n: Notice }) {
+export function CallNotice({
+  n,
+  exhibit,
+  stamp,
+}: {
+  n: Notice;
+  /** printed top left when attached to another notice, e.g. "EXHIBIT A" */ exhibit?: string;
+  /** a diagonal record mark, e.g. "UNPAID – IN DEFAULT" */ stamp?: { line: string; sub: string };
+}) {
   const { brand } = useBrand();
   const w = n.bank?.wire;
   const rows: [string, ReactNode][] = [
@@ -41,9 +49,19 @@ export function CallNotice({ n }: { n: Notice }) {
       // Paper is always white, whatever the workstation theme does to white surfaces.
       style={{ fontFamily: SERIF[brand.fonts.serif].stack, background: "#fff", colorScheme: "light" }}
     >
-      <div className="flex justify-end">
+      <div className="flex items-start justify-between">
+        <span className="font-semibold">{exhibit}</span>
         <AurumLogo height={34} />
       </div>
+      {stamp && (
+        <div
+          aria-label={`${stamp.line}, ${stamp.sub}`}
+          className="pointer-events-none absolute left-1/2 top-[48%] -translate-x-1/2 -translate-y-1/2 -rotate-[38deg] select-none text-center text-[#c0392b]/70"
+        >
+          <div className="whitespace-nowrap border-[3px] border-current px-6 py-2 text-[40pt] font-bold uppercase tracking-[0.06em]">{stamp.line}</div>
+          <div className="mt-1 whitespace-nowrap text-[11pt] font-semibold uppercase tracking-[0.12em]">{stamp.sub}</div>
+        </div>
+      )}
 
       <div className="mt-6">{longDate(n.date)}</div>
       <div className="font-semibold">{n.investor.name}</div>

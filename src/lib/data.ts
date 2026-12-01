@@ -14,6 +14,22 @@ export type Fund = {
   economicsPending?: boolean;
   /** Legal Entity Identifier, when the vehicle has one */
   lei?: string;
+  /**
+   * Where the LPA sets out calls and defaults, as the notices cite them. A fund without these on file cannot send a
+   * final notice or a notice of default: the notice would cite sections nobody checked.
+   */
+  lpa?: {
+    /** the section that empowers capital calls, e.g. "3.5" */
+    callSection: string;
+    /** the section on failure to fund and cure, e.g. "3.6" */
+    defaultSection: string;
+    /** where funding must be in immediately available funds, without setoff */
+    fundingSection?: string;
+    /** business days' notice a call must give */
+    noticeDays: number;
+    /** business days the partner has to cure after a final notice */
+    cureDays: number;
+  };
   name: string;
   shortName: string;
   legalForm: string;
@@ -172,6 +188,7 @@ export const funds: Fund[] = [
   {
     id: "stx-anchor",
     lei: "984500A5C2CE8X650036",
+    lpa: { callSection: "3.5", defaultSection: "3.6", fundingSection: "Schedule A, Section A.2", noticeDays: 10, cureDays: 5 },
     gpId: "strlex",
     economicsPending: true,
     name: "STX-Anchor Capital Formation Fund, LP",
