@@ -1,12 +1,13 @@
 "use client";
 
-import { useEconomics } from "@/lib/economics";
+import { pricingTimeline, useEconomics } from "@/lib/economics";
+import { classOfPartner, pricingAt } from "@/lib/accounting/classes";
 import { useState } from "react";
 import { CircleCheck } from "lucide-react";
 import { ButtonLink, KeyValue, Panel, cx } from "@/components/ui";
 import { WField, WizardShell, parseAmount, wizInput } from "./WizardShell";
 import { allocateCents, buildBooks, TODAY } from "@/lib/accounting/engine";
-import { runWaterfall } from "@/lib/accounting/waterfall";
+import { runWaterfall, type Tier } from "@/lib/accounting/waterfall";
 import { fundById, funds, investorById } from "@/lib/data";
 import { date, money, pct } from "@/lib/format";
 
@@ -21,7 +22,7 @@ export function DistributionWizard() {
   // Hurdle and carry start from the economics in force for the vehicle; typing over them overrides this distribution only.
   const [hurdleEdit, setHurdle] = useState<string | null>(null);
   const [carryEdit, setCarry] = useState<string | null>(null);
-  const { current: inForce } = useEconomics(fundId);
+  const { current: inForce, versions } = useEconomics(fundId);
   const hurdle = hurdleEdit ?? String(+(inForce.terms.hurdleRate * 100).toFixed(2));
   const carry = carryEdit ?? String(+(inForce.terms.carryRate * 100).toFixed(2));
   const [catchUp, setCatchUp] = useState("100");
@@ -38,20 +39,43 @@ export function DistributionWizard() {
     .map((je) => ({ date: je.date, amount: je.lines.filter((l) => l.account === "1000").reduce((a, l) => a + l.debit, 0) / 100 }));
   const prior = partners.reduce((a, p) => a + p.distributed, 0);
 
-  const wf = runWaterfall({
-    contributions,
-    priorDistributions: prior,
-    proceeds,
-    date: payDate,
-    hurdle: parseAmount(hurdle) / 100,
-    carry: parseAmount(carry) / 100,
-    catchUp: parseAmount(catchUp) / 100,
+  const terms = { date: payDate, hurdle: parseAmount(hurdle) / 100, catchUp: parseAmount(catchUp) / 100 };
+  // With share classes, each class runs the waterfall on its own slice (by commitment) at its own carry.
+  const priced = pricingAt(pricingTimeline(versions), payDate);
+  const sleeves =
+    priced && priced.classes.length > 1
+      ? priced.classes.map((cl) => ({ cl, members: partners.filter((p) => classOfPartner(priced, p.investorId)?.id === cl.id) })).filter((x) => x.members.length > 0)
+      : null;
+  const totalCommit = partners.reduce((a, p) => a + p.commitment, 0);
+  const runs = (sleeves ?? [{ cl: null, members: partners }]).map(({ cl, members }) => {
+    const share = sleeves ? members.reduce((a, p) => a + p.commitment, 0) / totalCommit : 1;
+    const wf1 = runWaterfall({
+      ...terms,
+      contributions: contributions.map((c) => ({ date: c.date, amount: c.amount * share })),
+      priorDistributions: prior * share,
+      proceeds: proceeds * share,
+      carry: cl ? cl.carryRate : parseAmount(carry) / 100,
+    });
+    const cents = allocateCents(
+      Math.round(wf1.lp * 100),
+      members.map((p) => Math.round(p.commitment * 100)),
+    );
+    return { cl, members, wf: wf1, cents };
   });
-
-  const lpCents = allocateCents(
-    Math.round(wf.lp * 100),
-    partners.map((p) => Math.round(p.commitment * 100)),
-  );
+  const wf = {
+    tiers: runs[0].wf.tiers.map((t, i): Tier => ({
+      ...t,
+      name: sleeves && t.key === "split" ? "Carried interest split (by class)" : t.name,
+      lp: runs.reduce((a, r) => a + r.wf.tiers[i].lp, 0),
+      gp: runs.reduce((a, r) => a + r.wf.tiers[i].gp, 0),
+    })),
+    lp: runs.reduce((a, r) => a + r.wf.lp, 0),
+    gp: runs.reduce((a, r) => a + r.wf.gp, 0),
+    capital: runs.reduce((a, r) => a + r.wf.capital, 0),
+    prefAccrued: runs.reduce((a, r) => a + r.wf.prefAccrued, 0),
+  };
+  const lpByPartner = new Map(runs.flatMap((r) => r.members.map((p, i) => [p.investorId, r.cents[i]] as const)));
+  const lpCents = partners.map((p) => lpByPartner.get(p.investorId) ?? 0);
   const incomeShare = proceeds ? parseAmount(income) / proceeds : 0;
   const rows = partners.map((p, i) => {
     const gross = lpCents[i] / 100;
@@ -131,16 +155,28 @@ export function DistributionWizard() {
           <WField label="Preferred return (%)" hint="Compounded annually">
             <input className={`${wizInput} num`} value={hurdle} onChange={(e) => setHurdle(e.target.value)} />
           </WField>
-          <WField label="Carried interest (%)">
-            <input className={`${wizInput} num`} value={carry} onChange={(e) => setCarry(e.target.value)} />
-          </WField>
+          {sleeves ? (
+            <WField label="Carried interest" hint="Set by each share class">
+              <div className="flex min-h-9 flex-col justify-center text-[13px] text-ink-900">
+                {sleeves.map(({ cl, members }) => (
+                  <span key={cl.id}>
+                    {cl.name}: {+(cl.carryRate * 100).toFixed(2)}% <span className="text-stone-500">· {members.length} partners</span>
+                  </span>
+                ))}
+              </div>
+            </WField>
+          ) : (
+            <WField label="Carried interest (%)">
+              <input className={`${wizInput} num`} value={carry} onChange={(e) => setCarry(e.target.value)} />
+            </WField>
+          )}
           <WField label="GP catch-up (%)" hint="100 = full catch-up">
             <input className={`${wizInput} num`} value={catchUp} onChange={(e) => setCatchUp(e.target.value)} />
           </WField>
         </div>
         <p className="mt-4 text-[12px] text-stone-500">
-          European (whole-of-fund) waterfall. Contributed capital {m(wf.capital)} from {contributions.length} receipts; prior distributions {m(prior)}; preferred return accrued to{" "}
-          {date(payDate)}: {m(wf.prefAccrued)}.
+          European (whole-of-fund) waterfall{sleeves ? ", run separately for each share class on its share of commitments" : ""}. Contributed capital {m(wf.capital)} from{" "}
+          {contributions.length} receipts; prior distributions {m(prior)}; preferred return accrued to {date(payDate)}: {m(wf.prefAccrued)}.
         </p>
       </Panel>
       <Panel title="Waterfall result" flush>

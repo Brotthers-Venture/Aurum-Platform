@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { CurrentClasses, CurrentTerm } from "@/components/fund/EconomicsEditor";
+import { CallAmount } from "@/components/fund/CallAmount";
 import { notFound } from "next/navigation";
 import { ArrowLeft, Download, FileText, Plus, Scale } from "lucide-react";
 import { Button, ButtonLink, KeyValue, PageHeader, Panel, Stat, StatRow, Status } from "@/components/ui";
@@ -163,7 +164,9 @@ export default async function FundDetail({ params }: { params: Promise<{ id: str
               <td className="max-w-[320px] text-stone-600">{c.purpose}</td>
               <td className="num text-stone-600">{date(c.noticeDate)}</td>
               <td className="num text-stone-600">{date(c.dueDate)}</td>
-              <td className="num r">{m(c.amount)}</td>
+              <td className="num r">
+                <CallAmount id={c.id} fallback={c.amount} currency={f.currency} />
+              </td>
               <td className="num r">{m(c.received)}</td>
               <td>
                 <Status value={c.status} />

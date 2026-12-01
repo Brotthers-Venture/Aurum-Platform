@@ -14,6 +14,7 @@ import {
   describeClasses,
   describeClassOf,
   feeSchedule,
+  lastIssuedNotice,
   propose,
   reject,
   showTerm,
@@ -90,7 +91,7 @@ export function EconomicsEditor({ fund: f }: { fund: Fund }) {
               </p>
             </Panel>
           )}
-          {!open && !editing && <ClassesInForce fund={f} terms={current.terms} />}
+          {!open && !editing && <ClassesInForce fund={f} terms={current.terms} effectiveOf={classesSince(versions)} />}
         </div>
 
         <Panel title="History">
@@ -168,6 +169,9 @@ function ProposeForm({ fund: f, current, by, onDone }: { fund: Fund; current: Te
   const badClass = classes.some((c) => !c.name.trim() || [c.fee, c.carry].some((v) => v.trim() === "" || !Number.isFinite(Number(v)) || Number(v) < 0 || Number(v) > 100));
   const dupName = new Set(classes.map((c) => c.name.trim().toLowerCase())).size !== classes.length;
   const missingSource = changed.some((t) => !sources[t.key]?.trim()) || ((classesChanged || classOfChanged) && !classSource.trim());
+  // classes reprice calls noticed from their effective date, so they may not reach back over a call already issued
+  const lastIssued = lastIssuedNotice(f.id);
+  const tooEarly = (classesChanged || classOfChanged) && !!lastIssued && effective <= lastIssued;
   const problem =
     !changed.length && !classesChanged && !classOfChanged
       ? "Change at least one term."
@@ -179,9 +183,11 @@ function ProposeForm({ fund: f, current, by, onDone }: { fund: Fund; current: Te
             ? "Two classes have the same name."
             : missingSource
               ? "Give the source for every term you changed."
-              : !reason.trim()
-                ? "Say why the economics are changing."
-                : null;
+              : tooEarly
+                ? `Classes change fees from the next call. Choose an effective date after ${date(lastIssued!)}, when the last call was issued.`
+                : !reason.trim()
+                  ? "Say why the economics are changing."
+                  : null;
 
   const send = () => {
     const terms = proposedTerms();
@@ -369,10 +375,19 @@ export function CurrentTerm({ fundId, term }: { fundId: string; term: Exclude<Te
 }
 
 type DraftClass = ShareClass & { fee: string; carry: string };
+/** When the classes in force took effect: the earliest applied version from which the classes are unchanged. */
+const classesSince = (vs: Version[]) => {
+  const applied = vs.filter((v) => v.status === "applied");
+  const key = (v: Version) => JSON.stringify([v.terms.classes ?? null, v.terms.classOf ?? null]);
+  const now = applied.at(-1)!;
+  let since = now;
+  for (let i = applied.length - 1; i >= 0 && key(applied[i]) === key(now); i--) since = applied[i];
+  return since.effective;
+};
 const pctOf = (v: number) => `${+(v * 100).toFixed(4)}%`;
 
 /** Share classes as they stand, with what each partner pays a year at the class's rate. */
-function ClassesInForce({ fund: f, terms }: { fund: Fund; terms: Terms }) {
+function ClassesInForce({ fund: f, terms, effectiveOf }: { fund: Fund; terms: Terms; effectiveOf: string }) {
   const cs = classesOf(terms);
   const sched = feeSchedule(f.id, terms);
   const ccy = f.currency;
@@ -428,7 +443,8 @@ function ClassesInForce({ fund: f, terms }: { fund: Fund; terms: Terms }) {
       ) : (
         <>
           <p className="mt-1 text-[12px] text-stone-500">
-            On commitments at the headline {pctOf(sched.base)}, before any step-down. Illustrative until fees are charged by class in the ledger.
+            On commitments at the headline {pctOf(sched.base)}, before any step-down. Capital calls charge these rates from {date(effectiveOf)}; calls issued earlier keep the terms
+            they were issued under.
           </p>
           <div className="mt-2 overflow-x-auto">
             <table className="w-full min-w-[620px] text-[12.5px]">

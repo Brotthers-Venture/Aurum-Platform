@@ -1,10 +1,11 @@
 import Link from "next/link";
 import { reportingRate } from "@/lib/fx-server";
+import { CallAmount } from "@/components/fund/CallAmount";
 import type { Metadata } from "next";
 import { Plus } from "lucide-react";
 import { ButtonLink, PageHeader, Panel, Progress, Stat, StatRow, Status } from "@/components/ui";
 import { capitalCalls, fundById, toUSD } from "@/lib/data";
-import { date, money, moneyShort } from "@/lib/format";
+import { date, moneyShort } from "@/lib/format";
 import { ByManager } from "@/components/fund/ByManager";
 import { GpMark } from "@/components/brand/GpLogo";
 import { gps } from "@/lib/gps";
@@ -91,7 +92,9 @@ function CallsTable({ list }: { list: typeof capitalCalls }) {
                   <td className="max-w-[300px] truncate text-stone-600">{c.purpose}</td>
                   <td className="num text-stone-600">{date(c.noticeDate)}</td>
                   <td className="num text-stone-600">{date(c.dueDate)}</td>
-                  <td className="num r">{money(c.amount, f.currency)}</td>
+                  <td className="num r">
+                    <CallAmount id={c.id} fallback={c.amount} currency={f.currency} />
+                  </td>
                   <td>
                     <div className="flex items-center gap-2">
                       <Progress value={c.received / c.amount} />

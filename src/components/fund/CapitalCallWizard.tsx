@@ -5,6 +5,8 @@ import { CircleCheck, Plus, Trash2 } from "lucide-react";
 import { ButtonLink, Panel, cx } from "@/components/ui";
 import { WField, WizardShell, parseAmount, wizInput } from "./WizardShell";
 import { allocateCents, buildBooks, TODAY } from "@/lib/accounting/engine";
+import { discountOf, pricingAt } from "@/lib/accounting/classes";
+import { pricingTimeline, useEconomics } from "@/lib/economics";
 import { accountByCode } from "@/lib/accounting/coa";
 import { fundById, funds, investorById } from "@/lib/data";
 import { date, money, pct } from "@/lib/format";
@@ -31,18 +33,31 @@ export function CapitalCallWizard() {
   const books = buildBooks(fundId);
   const partners = books.partners.filter((p) => p.commitment > 0);
   const nextNumber = Math.max(0, ...books.calls.map((c) => c.number)) + 1;
-  const total = lines.reduce((a, l) => a + parseAmount(l.amount), 0) + parseAmount(fees) + parseAmount(expenses);
+  // the management fee is entered at the headline rate; each partner's share takes their class's discount
+  const { versions } = useEconomics(fundId);
+  const priced = pricingAt(pricingTimeline(versions), notice);
+  const rest = lines.reduce((a, l) => a + parseAmount(l.amount), 0) + parseAmount(expenses);
+  const headlineFee = parseAmount(fees);
+  const feeShares = useMemo(() => {
+    const heads = allocateCents(
+      Math.round(headlineFee * 100),
+      partners.map((p) => Math.round(p.commitment * 100)),
+    );
+    return partners.map((p, i) => Math.round(heads[i] * (1 - discountOf(priced, p.investorId))));
+  }, [partners, headlineFee, priced]);
+  const feeTotal = feeShares.reduce((a, v) => a + v, 0) / 100;
+  const total = rest + feeTotal;
   const m = (v: number, dec = 0) => money(v, f.currency, { decimals: dec });
 
   const alloc = useMemo(() => {
     const weights = partners.map((p) => Math.round((basis === "commitment" ? p.commitment : p.commitment - p.called) * 100));
-    const cents = allocateCents(Math.round(total * 100), weights);
+    const cents = allocateCents(Math.round(rest * 100), weights);
     return partners.map((p, i) => {
-      const amount = cents[i] / 100;
+      const amount = (cents[i] + feeShares[i]) / 100;
       const unfunded = p.commitment - p.called;
       return { p, amount, unfunded, after: unfunded - amount, over: amount > unfunded + 0.005 };
     });
-  }, [partners, basis, total]);
+  }, [partners, basis, rest, feeShares]);
 
   const totalUnfunded = partners.reduce((a, p) => a + p.commitment - p.called, 0);
   const overCommitted = alloc.some((a) => a.over);
@@ -138,7 +153,10 @@ export function CapitalCallWizard() {
         </button>
       </div>
       <div className="mt-6 grid gap-5 border-t border-stone-100 pt-5 sm:grid-cols-2">
-        <WField label="Management fee" hint={f.managementFee}>
+        <WField
+          label="Management fee"
+          hint={headlineFee && Math.abs(feeTotal - headlineFee) > 0.004 ? `At the headline rate. After share class discounts the call charges ${m(feeTotal, 2)}.` : f.managementFee}
+        >
           <input className={`${wizInput} num text-right`} value={fees} onChange={(e) => setFees(e.target.value)} />
         </WField>
         <WField label="Fund expenses" hint="Legal, audit, administration">

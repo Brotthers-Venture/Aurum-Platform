@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState, type ReactNode } from "react";
+import { usePricedCalls } from "@/lib/economics";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowRight, ChevronsUpDown, EyeOff, LayoutGrid, MoreVertical, Plus, SlidersHorizontal } from "lucide-react";
@@ -122,6 +123,9 @@ export function LegendWorkspace({
   attention: WorkspaceAttention[];
   options?: WorkspaceOptions;
 }) {
+  // draft calls show their total after the fund's share class discounts
+  const priced = usePricedCalls();
+  const pricedCalls = calls.map((c) => ({ ...c, amount: priced.get(c.id)?.amount ?? c.amount }));
   const router = useRouter();
   const [tab, setTab] = useState("Overview");
   const [scope, setScope] = useState("all");
@@ -469,7 +473,7 @@ export function LegendWorkspace({
                 </tr>
               </thead>
               <tbody>
-                {calls.map((c) => {
+                {pricedCalls.map((c) => {
                   const pctFunded = c.amount ? c.received / c.amount : 0;
                   return (
                     <tr

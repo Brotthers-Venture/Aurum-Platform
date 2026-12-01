@@ -17,6 +17,7 @@
  *  - Completed transfers move a fraction of the transferor's commitment and
  *    every capital component to the transferee.
  */
+import { classOfPartner, discountOf, pricingAt, pricingKey, type PricingTimeline } from "./classes";
 import { commitmentSeeds } from "./commitments";
 import { EQUALIZATION_RATE, schedules, type CallEvent, type DistributionEvent, type TransferEvent } from "./schedules";
 
@@ -58,7 +59,18 @@ export type CallRecord = {
   expenses: number;
   organizational: number;
   purpose: string;
-  allocations: { investorId: string; amount: number; paid: number; paidDate: string | null }[];
+  allocations: {
+    investorId: string;
+    amount: number;
+    paid: number;
+    paidDate: string | null;
+    /** this partner's management fee within the amount, after any class discount */
+    fee?: number;
+    /** the partner's class and its discount, when the fund has classes at the notice date */
+    cls?: { name: string; feeDiscount: number };
+  }[];
+  /** management fee before class discounts, when classes reduced it */
+  headlineFees?: number;
   received: number;
   status: "Draft" | "Issued" | "Partially funded" | "Funded";
 };
@@ -114,9 +126,7 @@ export function allocateCents(total: number, weights: number[]): number[] {
   const raw = weights.map((w) => (total * w) / sum);
   const out = raw.map((r) => Math.trunc(r));
   let rem = total - out.reduce((a, v) => a + v, 0);
-  const order = raw
-    .map((r, i) => ({ i, f: Math.abs(r - Math.trunc(r)) }))
-    .sort((a, b) => b.f - a.f || a.i - b.i);
+  const order = raw.map((r, i) => ({ i, f: Math.abs(r - Math.trunc(r)) })).sort((a, b) => b.f - a.f || a.i - b.i);
   const step = rem > 0 ? 1 : -1;
   for (let k = 0; rem !== 0; k = (k + 1) % order.length) {
     out[order[k].i] += step;
@@ -137,8 +147,8 @@ function describe(e: CallEvent) {
 // ---------- engine ----------
 const cache = new Map<string, Books>();
 
-export function buildBooks(fundId: string, asOf: string = TODAY): Books {
-  const key = `${fundId}@${asOf}`;
+export function buildBooks(fundId: string, asOf: string = TODAY, pricing?: PricingTimeline): Books {
+  const key = `${fundId}@${asOf}#${pricingKey(pricing)}`;
   const hit = cache.get(key);
   if (hit) return hit;
 
@@ -162,10 +172,21 @@ export function buildBooks(fundId: string, asOf: string = TODAY): Books {
 
   const admitted = () => [...partners.values()].filter((p) => p.cents.commitment > 0);
 
+  /** Book each partner's own share of a P&L amount (cents, signed), when the split is not by commitment. */
+  const allocatePnlExact = (bucket: keyof Alloc, byPartner: Map<string, number>) => {
+    for (const [id, amt] of byPartner) {
+      const p = partners.get(id);
+      if (p) p.cents.alloc[bucket] += amt;
+    }
+  };
+
   /** Allocate a P&L amount (cents, signed: + increases capital) to partners by commitment. */
   const allocatePnl = (bucket: keyof Alloc, amount: number) => {
     const ps = admitted();
-    const shares = allocateCents(amount, ps.map((p) => p.cents.commitment));
+    const shares = allocateCents(
+      amount,
+      ps.map((p) => p.cents.commitment),
+    );
     ps.forEach((p, i) => (p.cents.alloc[bucket] += shares[i]));
   };
 
@@ -199,7 +220,10 @@ export function buildBooks(fundId: string, asOf: string = TODAY): Books {
         // Equalization
         const all = admitted();
         const totalCommit = all.reduce((a, p) => a + p.cents.commitment, 0);
-        const targets = allocateCents(priorCalled, all.map((p) => p.cents.commitment));
+        const targets = allocateCents(
+          priorCalled,
+          all.map((p) => p.cents.commitment),
+        );
         const target = new Map(all.map((p, i) => [p.investorId, targets[i]]));
         const lines: Line[] = [];
         const rec: EqualizationRecord = { fundId, closeDate, rate: EQUALIZATION_RATE, priorCalled: d(priorCalled), incoming: [], refunds: [] };
@@ -208,9 +232,7 @@ export function buildBooks(fundId: string, asOf: string = TODAY): Books {
           const p = partners.get(s.investorId)!;
           const principal = target.get(p.investorId)!;
           const share = p.cents.commitment / totalCommit;
-          const interest = Math.round(
-            callLog.reduce((a, k) => a + k.amountCents * share * EQUALIZATION_RATE * (Math.max(0, days(k.due, closeDate)) / 365), 0),
-          );
+          const interest = Math.round(callLog.reduce((a, k) => a + k.amountCents * share * EQUALIZATION_RATE * (Math.max(0, days(k.due, closeDate)) / 365), 0));
           totalInterest += interest;
           p.cents.called += principal;
           lines.push({ account: "1200", debit: principal, credit: 0, partnerId: p.investorId });
@@ -219,7 +241,10 @@ export function buildBooks(fundId: string, asOf: string = TODAY): Books {
           lines.push({ account: "1200", debit: 0, credit: principal, partnerId: p.investorId });
           rec.incoming.push({ investorId: p.investorId, commitment: d(p.cents.commitment), principal: d(principal), interest: d(interest) });
         }
-        const interestShares = allocateCents(totalInterest, existing.map((p) => p.cents.commitment));
+        const interestShares = allocateCents(
+          totalInterest,
+          existing.map((p) => p.cents.commitment),
+        );
         existing.forEach((p, i) => {
           const refund = p.cents.called - target.get(p.investorId)!;
           p.cents.called -= refund;
@@ -248,7 +273,14 @@ export function buildBooks(fundId: string, asOf: string = TODAY): Books {
 
   for (const e of events) {
     if (e.t === "call") {
-      const total = c(e.investments.reduce((a, i) => a + i.amount, 0) + (e.fees ?? 0) + (e.expenses ?? 0) + (e.organizational ?? 0));
+      // Class pricing in force at the notice date discounts each partner's share of the management fee;
+      // the split is worked out when the call is noticed, once the closes before it have admitted their partners.
+      const priced = pricingAt(pricing, e.notice);
+      const headlineFee = c(e.fees ?? 0);
+      const rest = c(e.investments.reduce((a, i) => a + i.amount, 0) + (e.expenses ?? 0) + (e.organizational ?? 0));
+      const feeCents = new Map<string, number>();
+      let fee = headlineFee;
+      let total = rest + fee;
       const record: CallRecord = {
         id: `${fundId}-cc-${e.number}`,
         fundId,
@@ -257,7 +289,7 @@ export function buildBooks(fundId: string, asOf: string = TODAY): Books {
         dueDate: e.due,
         amount: d(total),
         investments: e.investments,
-        fees: e.fees ?? 0,
+        fees: d(fee),
         expenses: e.expenses ?? 0,
         organizational: e.organizational ?? 0,
         purpose: describe(e),
@@ -273,9 +305,43 @@ export function buildBooks(fundId: string, asOf: string = TODAY): Books {
         order: 2,
         run: () => {
           const ps = admitted();
-          const shares = allocateCents(total, ps.map((p) => p.cents.commitment));
+          if (priced && headlineFee) {
+            const heads = allocateCents(
+              headlineFee,
+              ps.map((p) => p.cents.commitment),
+            );
+            ps.forEach((p, i) => feeCents.set(p.investorId, Math.round(heads[i] * (1 - discountOf(priced, p.investorId)))));
+            fee = [...feeCents.values()].reduce((a, v) => a + v, 0);
+            total = rest + fee;
+            record.fees = d(fee);
+            record.amount = d(total);
+            if (fee !== headlineFee) record.headlineFees = d(headlineFee);
+          }
+          let shares: number[];
+          if (priced && headlineFee) {
+            // investments and expenses by commitment; each partner's own discounted fee on top
+            const base = allocateCents(
+              rest,
+              ps.map((p) => p.cents.commitment),
+            );
+            shares = ps.map((p, i) => base[i] + (feeCents.get(p.investorId) ?? 0));
+          } else
+            shares = allocateCents(
+              total,
+              ps.map((p) => p.cents.commitment),
+            );
           ps.forEach((p, i) => allocCents.set(p.investorId, shares[i]));
-          record.allocations = ps.map((p, i) => ({ investorId: p.investorId, amount: d(shares[i]), paid: 0, paidDate: null }));
+          record.allocations = ps.map((p, i) => {
+            const cls = classOfPartner(priced, p.investorId);
+            return {
+              investorId: p.investorId,
+              amount: d(shares[i]),
+              paid: 0,
+              paidDate: null,
+              ...(priced && headlineFee ? { fee: d(feeCents.get(p.investorId) ?? 0) } : {}),
+              ...(cls ? { cls: { name: cls.name, feeDiscount: cls.feeDiscount } } : {}),
+            };
+          });
           if (e.draft) return;
           record.status = "Issued";
           callLog.push({ amountCents: total, due: e.due });
@@ -334,7 +400,7 @@ export function buildBooks(fundId: string, asOf: string = TODAY): Books {
               });
             }
             const fx: [string, keyof Alloc, number][] = [
-              ["5000", "fees", c(e.fees ?? 0)],
+              ["5000", "fees", fee],
               ["5100", "expenses", c(e.expenses ?? 0)],
               ["5200", "organizational", c(e.organizational ?? 0)],
             ];
@@ -343,7 +409,8 @@ export function buildBooks(fundId: string, asOf: string = TODAY): Books {
               if (!amt) continue;
               lines.push({ account: acct, debit: amt, credit: 0 });
               lines.push({ account: "1000", debit: 0, credit: amt });
-              allocatePnl(bucket, -amt);
+              if (bucket === "fees" && feeCents.size) allocatePnlExact("fees", new Map([...feeCents].map(([id, v]) => [id, -v])));
+              else allocatePnl(bucket, -amt);
             }
             if (lines.length) post({ date: e.due, memo: `Fees and expenses — Capital Call No. ${e.number}`, source: "Fees & expenses", ref: record.id, lines });
           },
@@ -357,8 +424,7 @@ export function buildBooks(fundId: string, asOf: string = TODAY): Books {
       const gain = c(ev.realizedGain ?? 0);
       const inc = c(ev.income ?? 0);
       const total = roc + gain + inc;
-      const type: DistributionRecord["type"] =
-        [roc, gain, inc].filter(Boolean).length > 1 ? "Mixed" : roc ? "Return of capital" : gain ? "Realized gain" : "Income";
+      const type: DistributionRecord["type"] = [roc, gain, inc].filter(Boolean).length > 1 ? "Mixed" : roc ? "Return of capital" : gain ? "Realized gain" : "Income";
       const record: DistributionRecord = {
         id: `${fundId}-d-${ev.date}`,
         fundId,
@@ -378,7 +444,10 @@ export function buildBooks(fundId: string, asOf: string = TODAY): Books {
         order: 5,
         run: () => {
           const ps = admitted();
-          const shares = allocateCents(total, ps.map((p) => p.cents.commitment));
+          const shares = allocateCents(
+            total,
+            ps.map((p) => p.cents.commitment),
+          );
           record.allocations = ps.map((p, i) => ({ investorId: p.investorId, amount: d(shares[i]) }));
           if (ev.scheduled) return;
           const real: Line[] = [{ account: "1000", debit: total, credit: 0 }];
@@ -453,7 +522,16 @@ export function buildBooks(fundId: string, asOf: string = TODAY): Books {
           if (e.status !== "Completed") return;
           let to = partners.get(e.to);
           if (!to) {
-            to = { investorId: e.to, closeDate: e.date, commitment: 0, called: 0, receivable: 0, distributed: 0, alloc: emptyAlloc(), cents: { commitment: 0, called: 0, receivable: 0, distributed: 0, alloc: emptyAlloc() } };
+            to = {
+              investorId: e.to,
+              closeDate: e.date,
+              commitment: 0,
+              called: 0,
+              receivable: 0,
+              distributed: 0,
+              alloc: emptyAlloc(),
+              cents: { commitment: 0, called: 0, receivable: 0, distributed: 0, alloc: emptyAlloc() },
+            };
             partners.set(e.to, to);
           }
           (["commitment", "called", "receivable", "distributed"] as const).forEach((k) => {
@@ -498,12 +576,18 @@ export function buildBooks(fundId: string, asOf: string = TODAY): Books {
     }
   for (const r of calls)
     if (r.allocations.length === 0) {
-      const shares = allocateCents(c(r.amount), ps.map((p) => p.cents.commitment));
+      const shares = allocateCents(
+        c(r.amount),
+        ps.map((p) => p.cents.commitment),
+      );
       r.allocations = ps.map((p, i) => ({ investorId: p.investorId, amount: d(shares[i]), paid: 0, paidDate: null }));
     }
   for (const r of distributions)
     if (r.allocations.length === 0) {
-      const shares = allocateCents(c(r.amount), ps.map((p) => p.cents.commitment));
+      const shares = allocateCents(
+        c(r.amount),
+        ps.map((p) => p.cents.commitment),
+      );
       r.allocations = ps.map((p, i) => ({ investorId: p.investorId, amount: d(shares[i]) }));
     }
 
@@ -550,9 +634,7 @@ export function trialBalance(journal: JournalEntry[], from?: string, to?: string
       m.set(l.account, r);
     }
   }
-  return [...m.entries()]
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([account, r]) => ({ account, debit: d(r.dr), credit: d(r.cr), balance: d(r.dr - r.cr) }));
+  return [...m.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([account, r]) => ({ account, debit: d(r.dr), credit: d(r.cr), balance: d(r.dr - r.cr) }));
 }
 
 /** Journal entries carry cents internally; expose them in currency units for display. */

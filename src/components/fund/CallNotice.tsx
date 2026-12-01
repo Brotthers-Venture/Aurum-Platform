@@ -66,8 +66,17 @@ export function CallNotice({ n }: { n: Notice }) {
       <div className="mt-2 grid grid-cols-[1.4in_1fr] tabular-nums">
         <span />
         <span>
-          {amt(n.amount)}&nbsp;&nbsp; {n.interest}
+          {amt(n.fee ? n.amount - n.fee.amount : n.amount)}&nbsp;&nbsp; {n.interest}
         </span>
+        {n.fee && n.fee.amount > 0 && (
+          <>
+            <span />
+            <span>
+              {amt(n.fee.amount)}&nbsp;&nbsp; Management fee, {n.fee.cls}
+              {n.fee.discount > 0 ? ` (${+(n.fee.discount * 100).toFixed(2)}% discount)` : ""}
+            </span>
+          </>
+        )}
         <span className="mt-1">Total:</span>
         <span className="mt-1">
           {n.currency} <b>{amt(n.amount)}</b>

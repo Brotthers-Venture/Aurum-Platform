@@ -7,6 +7,7 @@ import { useBrand } from "@/components/brand/BrandProvider";
 import { CallNotice } from "@/components/fund/CallNotice";
 import { buildNotices, ready } from "@/lib/capital-notice";
 import { capitalCalls, fundById } from "@/lib/data";
+import { useBooks } from "@/lib/economics";
 
 /**
  * Every notice of one capital call, one US Letter page per limited partner, with the checks that must pass before
@@ -15,7 +16,10 @@ import { capitalCalls, fundById } from "@/lib/data";
 export function NoticeBook({ callId }: { callId: string }) {
   const { brand } = useBrand();
   const [only, setOnly] = useState("all");
-  const call = capitalCalls.find((c) => c.id === callId);
+  const stored = capitalCalls.find((c) => c.id === callId);
+  // the fund's share classes price each partner's management fee
+  const books = useBooks(stored?.fundId ?? "");
+  const call = stored && books.calls.find((c) => c.id === callId);
   const f = call && fundById(call.fundId);
   if (!call || !f) return <div className="p-10 text-[14px]">This capital call does not exist.</div>;
 

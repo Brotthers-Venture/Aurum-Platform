@@ -20,6 +20,8 @@ export type Notice = {
   due: string;
   callNo: number;
   amount: number;
+  /** the management fee within the amount, when the fund has share classes; with the partner's class */
+  fee?: { amount: number; cls: string; discount: number };
   currency: string;
   fundName: string;
   /** what the partner is buying, e.g. "STX-Anchor - Limited Partnership Interests" */
@@ -56,7 +58,9 @@ export const fundCode = (f: Fund) =>
 /** The minimum notice the LPAs on the platform require, in business days. */
 export const MIN_NOTICE_DAYS = 10;
 
-type CallLike = Pick<CallRecord, "number" | "noticeDate" | "dueDate" | "status"> & { allocations: { investorId: string; amount: number }[] };
+type CallLike = Pick<CallRecord, "number" | "noticeDate" | "dueDate" | "status"> & {
+  allocations: { investorId: string; amount: number; fee?: number; cls?: { name: string; feeDiscount: number } }[];
+};
 
 export function buildNotices(f: Fund, call: CallLike, brand: Brand): Notice[] {
   const books = buildBooks(f.id);
@@ -128,6 +132,7 @@ export function buildNotices(f: Fund, call: CallLike, brand: Brand): Notice[] {
         due: call.dueDate,
         callNo: call.number,
         amount: a.amount,
+        ...(a.fee !== undefined && a.cls ? { fee: { amount: a.fee, cls: a.cls.name, discount: a.cls.feeDiscount } } : {}),
         currency: f.currency,
         fundName: f.name,
         interest: `${f.shortName.split(" ")[0]} - ${interestKind}`,

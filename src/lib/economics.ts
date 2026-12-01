@@ -8,7 +8,9 @@
  * Kept in this browser until the database is connected, like the PMO plans and the reporting closes.
  */
 import { useSyncExternalStore } from "react";
-import { capitalAccounts, fundById, type Fund } from "@/lib/data";
+import { capitalAccounts, funds, fundById, type Fund } from "@/lib/data";
+import { buildBooks, TODAY, type Books, type CallRecord } from "@/lib/accounting/engine";
+import type { PricingTimeline } from "@/lib/accounting/classes";
 
 /**
  * A class of interests. Classes differ in what partners pay: a discount on the headline management fee and their
@@ -202,3 +204,39 @@ export const reject = (fundId: string, version: number, by: string, note: string
   patch(fundId, version, (v) => ({ ...v, status: "rejected", rejectedBy: by, rejectedNote: note }));
 
 export const showTerm = (key: TermKey, v: string | number) => (typeof v === "number" ? `${+(v * 100).toFixed(2)}%` : v);
+
+/* ───────────── the ledger reads the classes in force ───────────── */
+
+/** Applied versions that define classes, as the ledger's pricing timeline. Versions with one class at headline terms add nothing. */
+export function pricingTimeline(vs: Version[]): PricingTimeline {
+  return vs
+    .filter((v) => v.status === "applied" && v.terms.classes?.length)
+    .sort((a, b) => a.effective.localeCompare(b.effective) || a.version - b.version)
+    .map((v) => ({ version: v.version, effective: v.effective, classes: v.terms.classes!, classOf: v.terms.classOf ?? {} }));
+}
+
+/** A fund's books with its share classes applied. On the server and before hydration: headline terms, as stored. */
+export function useBooks(fundId: string, asOf: string = TODAY): Books {
+  const s = useSyncExternalStore(subscribe, load, () => EMPTY);
+  const f = fundById(fundId);
+  return buildBooks(fundId, asOf, f ? pricingTimeline(versionsOf(s, f)) : undefined);
+}
+
+/** Every capital call with class pricing applied, by id. */
+export function usePricedCalls(): Map<string, CallRecord> {
+  const s = useSyncExternalStore(subscribe, load, () => EMPTY);
+  const out = new Map<string, CallRecord>();
+  for (const f of funds) for (const c of buildBooks(f.id, TODAY, pricingTimeline(versionsOf(s, f))).calls) out.set(c.id, c);
+  return out;
+}
+
+/** The latest notice date among a fund's issued calls: class changes can't take effect before it. */
+export function lastIssuedNotice(fundId: string): string | null {
+  return (
+    buildBooks(fundId)
+      .calls.filter((c) => c.status !== "Draft")
+      .map((c) => c.noticeDate)
+      .sort()
+      .at(-1) ?? null
+  );
+}
