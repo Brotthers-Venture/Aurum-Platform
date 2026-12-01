@@ -75,7 +75,12 @@ export function entrances(b: Pick<Brand, "legalName" | "name" | "login">): Entra
       path: `/investor/${g.id}/login`,
       to: `/investor/${g.id}`,
       gpId: g.id,
-      defaults: { eyebrow: "Investor portal", headline: g.shortName, text: "Statements, notices, reports and tax documents for your investments." },
+      // the manager's logo already names the page; the headline says what the page is for
+      defaults: {
+        eyebrow: "Investor portal",
+        headline: "Your investments, in one place.",
+        text: "Statements and reports for investors; funds, approvals and reporting for the team.",
+      },
     })),
     {
       id: "client",

@@ -29,7 +29,7 @@ export function BrandedLogin({ gp }: { gp: GpClient }) {
   const last = useLastDoor(lastKey);
   const doors: Door[] = [
     { id: "investor", name: "Investor portal", who: "Statements, notices, reports and tax documents" },
-    { id: "team", name: `${gp.shortName} team`, who: "Your funds, investors, approvals and reporting" },
+    { id: "team", name: "Team workspace", who: "Funds, investors, approvals and reporting" },
   ];
   const ordered = last === "team" ? [doors[1], doors[0]] : doors;
   const [email, setEmail] = useState("m.calloway@callowaytrust.com");
@@ -50,9 +50,9 @@ export function BrandedLogin({ gp }: { gp: GpClient }) {
       logo={<GpLogo gp={gp} height={tall ? 64 : 30} tone={tone} />}
       statement={
         <>
-          <div className="text-[13px] font-medium text-white/80">{look.eyebrow}</div>
-          <h1 className="mt-4 font-serif text-[52px] font-normal leading-[1.05] tracking-[-0.015em] drop-shadow-[0_2px_20px_rgba(0,0,0,0.25)]">{look.headline}</h1>
-          <p className="mt-4 max-w-[420px] text-[15px] leading-relaxed text-white/80">{look.text}</p>
+          <h1 className="font-serif text-[60px] font-normal leading-[1.03] tracking-[-0.012em]">{look.headline}</h1>
+          <div className="mt-7 h-px w-12" style={{ background: gp.brand.secondary }} />
+          <p className="mt-7 max-w-[420px] text-[15px] leading-relaxed text-white/75">{look.text}</p>
         </>
       }
       footer={
@@ -64,11 +64,8 @@ export function BrandedLogin({ gp }: { gp: GpClient }) {
     >
       {step === "choose" ? (
         <>
-          <div className="mb-5">
-            <GpLogo gp={gp} height={tall ? 44 : 22} />
-          </div>
-          <h1 className="text-[20px] font-semibold tracking-[-0.015em]">Sign in</h1>
-          <p className="mt-1.5 text-[14px] text-stone-600">Where would you like to go?</p>
+          <h1 className="font-serif text-[28px] leading-tight text-ink-900">Sign in</h1>
+          <p className="mt-1.5 text-[13.5px] text-stone-500">Where would you like to go?</p>
           <nav aria-label="Where to sign in" className="mt-4">
             {ordered.map((d, i) => (
               <DoorRow
@@ -86,9 +83,8 @@ export function BrandedLogin({ gp }: { gp: GpClient }) {
         </>
       ) : step === "credentials" ? (
         <>
-          <DoorHeader name={door === "team" ? `${gp.shortName} team` : "Investor portal"} onBack={() => setStep("choose")} />
-          <h1 className="text-[20px] font-semibold tracking-[-0.015em]">Sign in</h1>
-          <p className="mt-1.5 text-[14px] text-stone-600">{door === "team" ? `To the ${gp.shortName} workspace.` : `Access your ${gp.shortName} investor account.`}</p>
+          <DoorHeader name={door === "team" ? "Team workspace" : "Investor portal"} onBack={() => setStep("choose")} />
+          <h1 className="font-serif text-[26px] leading-tight text-ink-900">Sign in</h1>
           <form
             className="mt-6 space-y-5"
             onSubmit={(e) => {
