@@ -1,12 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
+import Link from "next/link";
 import { Copy, Plus } from "lucide-react";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { usePreviewRole } from "@/components/admin/PreviewRole";
 import { useOrgs } from "@/lib/orgs-store";
-import { ActionButton, Card, GhostButton, ModuleHeader, Pill, Toast, field, fieldLabel, th, td, useToast } from "@/components/firm/kit";
+import { Card, GhostButton, ModuleHeader, Pill, Toast, field, fieldLabel, th, td, useToast } from "@/components/firm/kit";
 import { cx } from "@/components/ui";
+import { TREASURY_PAGES, type TreasuryTab } from "@/lib/treasury-pages";
 
 /* Billing on the shared database, paid through Stripe Checkout (Stripe's own payment page).
    Treasury: the price list, payments, formation requests and payment links. Clients: their membership and payments. */
@@ -29,10 +31,13 @@ type Payment = {
   currency: string;
   mode: string;
   status: string;
+  solution: string;
+  service_id: string | null;
+  stripe_session: string | null;
   email: string | null;
   created_at: string;
   paid_at: string | null;
-  reference: { formation?: string };
+  reference: { formation?: string; method?: string };
 };
 type Formation = {
   ref: string;
@@ -80,67 +85,331 @@ const statusTone = (s: string) => (s === "paid" ? "good" : s === "pending" ? "go
 
 /* ───────────────────────── Treasury ───────────────────────── */
 
-export function BillingDesk() {
-  const admin = usePreviewRole().signedIn?.role === "platform_admin";
+const STATUS_LABEL: Record<string, string> = { paid: "Paid", pending: "Awaiting payment", canceled: "Not completed", failed: "Failed" };
+
+/** The brand's primary button: its fill and its own ink, readable in both themes, also when disabled. */
+function Primary({ children, onClick, disabled, type = "button" }: { children: ReactNode; onClick?: () => void; disabled?: boolean; type?: "button" | "submit" }) {
+  return (
+    <button
+      type={type}
+      onClick={onClick}
+      disabled={disabled}
+      className="flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[10px] px-4 text-[13px] font-semibold hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-50"
+      style={{ background: "var(--d-accent-fill, var(--tenant-ink))", color: "var(--d-on-accent, #fff)" }}
+    >
+      {children}
+    </button>
+  );
+}
+
+function Section({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
+  return (
+    <section>
+      <div className="mb-2 flex min-h-9 items-center justify-between gap-4">
+        <h2 className="text-[14px] font-semibold text-ink-900">{title}</h2>
+        {action}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function Empty({ cols, children }: { cols: number; children: ReactNode }) {
+  return (
+    <tr>
+      <td colSpan={cols} className="px-5 py-8 text-center text-[12.5px] text-stone-500">
+        {children}
+      </td>
+    </tr>
+  );
+}
+
+const isTransfer = (p: Payment) => p.reference?.method === "transfer";
+const thisMonth = (iso: string | null) => !!iso && iso.slice(0, 7) === new Date().toISOString().slice(0, 7);
+
+export function BillingDesk({ tab = "overview" }: { tab?: string }) {
+  const view: TreasuryTab = TREASURY_PAGES.some((p) => p.id === tab) ? (tab as TreasuryTab) : "overview";
+  const role = usePreviewRole().signedIn?.role;
+  const admin = role === "platform_admin";
+  // Recording a bank transfer is for the administrator and accounting (the database enforces the same rule).
+  const books = admin || role === "fund_accountant";
   const [version, setVersion] = useState(0);
   const services = useServices(version);
   const clients = useOrgs(true, "client");
-  const [payments, setPayments] = useState<Payment[]>([]);
+  const [payments, setPayments] = useState<Payment[] | null>(null);
   const [formations, setFormations] = useState<Formation[]>([]);
   const [toast, flash] = useToast();
-  const [adding, setAdding] = useState(false);
   const load = useCallback(async () => {
     const sb = supabaseBrowser()!;
     const [p, f] = await Promise.all([
-      sb.from("payments").select("*").order("created_at", { ascending: false }).limit(200),
+      sb.from("payments").select("*").order("created_at", { ascending: false }).limit(500),
       sb.from("formation_requests").select("*").order("created_at", { ascending: false }),
     ]);
     setPayments((p.data ?? []) as Payment[]);
     setFormations((f.data ?? []) as Formation[]);
+    return (p.data ?? []) as Payment[];
   }, []);
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- loads from the database once on screen
-    void load();
+    let on = true;
+    void (async () => {
+      const list = await load();
+      // Until Stripe notifies the platform directly, opening Treasury asks Stripe about payments still awaited.
+      const waiting = list.filter((p) => p.status === "pending" && p.stripe_session).slice(0, 20);
+      if (!waiting.length || !on) return;
+      await Promise.all(waiting.map((p) => fetch(`/api/billing/confirm?session_id=${encodeURIComponent(p.stripe_session!)}`).catch(() => null)));
+      if (on) await load();
+    })();
+    return () => {
+      on = false;
+    };
   }, [load, version]);
-  const name = (org: string | null) => clients?.find((c) => c.id === org)?.name ?? org ?? "Public request";
-  const paidIn = payments.filter((p) => p.status === "paid").reduce((a, p) => a + Number(p.amount), 0);
-  const subs = payments.filter((p) => p.status === "paid" && p.mode === "subscription").length;
+
+  const all = payments ?? [];
+  const name = (p: Payment) => (p.org ? (clients?.find((c) => c.id === p.org)?.name ?? p.org) : (p.email ?? "Public request"));
+  const paid = all.filter((p) => p.status === "paid");
+  const subs = paid.filter((p) => p.mode === "subscription");
+  const awaiting = all.filter((p) => p.status === "pending");
+  const transfers = formations.filter((f) => f.pay_method === "wire" && !f.payment_id);
+  const refresh = () => setVersion((v) => v + 1);
 
   return (
     <div className="space-y-6">
       <Toast text={toast} />
-      <ModuleHeader title="Treasury" />
-      <div className="grid grid-cols-4 gap-4">
+      <ModuleHeader title={view === "overview" ? "Treasury" : TREASURY_PAGES.find((p) => p.id === view)!.label} />
+
+      {view === "overview" && (
+        <>
+          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+            {(
+              [
+                [
+                  "Received this month",
+                  money(paid.filter((p) => thisMonth(p.paid_at)).reduce((a, p) => a + Number(p.amount), 0)),
+                  `${money(paid.reduce((a, p) => a + Number(p.amount), 0))} in all`,
+                ],
+                ["Active subscriptions", String(subs.length), subs.length ? `${money(subs.reduce((a, p) => a + Number(p.amount), 0))} per period` : "None yet"],
+                ["Awaiting payment", String(awaiting.length), awaiting.length ? money(awaiting.reduce((a, p) => a + Number(p.amount), 0)) : "Nothing open"],
+                ["Transfers to confirm", String(transfers.length), transfers.length ? money(transfers.reduce((a, f) => a + Number(f.total), 0)) : "Nothing open"],
+              ] as [string, string, string][]
+            ).map(([k, v, sub]) => (
+              <Card key={k} className="px-5 py-4">
+                <div className="text-[11.5px] text-stone-500">{k}</div>
+                <div className="num mt-1 text-[22px] font-semibold text-ink-900">{payments ? v : "—"}</div>
+                <div className="num mt-0.5 text-[11.5px] text-stone-500">{payments ? sub : ""}</div>
+              </Card>
+            ))}
+          </div>
+
+          <Section title="Needs attention">
+            <Card>
+              <table className="w-full text-[12.5px]">
+                <tbody>
+                  {transfers.map((f) => (
+                    <tr key={f.ref} className="border-b border-stone-100 last:border-0">
+                      <td className={cx(td, "w-[160px] whitespace-nowrap text-stone-500")}>Bank transfer</td>
+                      <td className={cx(td, "text-ink-900")}>
+                        {f.company} <span className="text-stone-500">· {f.ref}</span>
+                      </td>
+                      <td className={cx(td, "num text-right text-ink-900")}>{money(f.total)}</td>
+                      <td className={cx(td, "w-[180px] text-right")}>
+                        <Link href="/admin/treasury?tab=formations" className="text-[12px] font-semibold text-ink-900 hover:underline">
+                          Confirm when received
+                        </Link>
+                      </td>
+                    </tr>
+                  ))}
+                  {awaiting.map((p) => (
+                    <tr key={p.id} className="border-b border-stone-100 last:border-0">
+                      <td className={cx(td, "w-[160px] whitespace-nowrap text-stone-500")}>Awaiting payment</td>
+                      <td className={cx(td, "text-ink-900")}>
+                        {name(p)} <span className="text-stone-500">· {p.description}</span>
+                      </td>
+                      <td className={cx(td, "num text-right text-ink-900")}>{money(p.amount, p.currency)}</td>
+                      <td className={cx(td, "w-[180px] text-right text-[12px] text-stone-500")}>Started {day(p.created_at)}</td>
+                    </tr>
+                  ))}
+                  {payments && !transfers.length && !awaiting.length && <Empty cols={4}>Nothing is waiting. Payments and transfers to confirm appear here.</Empty>}
+                </tbody>
+              </table>
+            </Card>
+          </Section>
+
+          <Section
+            title="Latest payments"
+            action={
+              all.length > 0 && (
+                <Link href="/admin/treasury?tab=payments" className="text-[12.5px] font-semibold text-ink-900 hover:underline">
+                  All payments
+                </Link>
+              )
+            }
+          >
+            <PaymentTable rows={paid.slice(0, 5)} name={name} empty="No payments received yet." />
+          </Section>
+        </>
+      )}
+
+      {view === "payments" && <PaymentsView all={all} name={name} loaded={!!payments} />}
+
+      {view === "subscriptions" && (
+        <Card>
+          <table className="w-full text-[12.5px]">
+            <thead>
+              <tr className="border-b border-stone-200">
+                {["Client", "Plan", "Price", "Since"].map((h) => (
+                  <th key={h} className={th}>
+                    {h}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {subs.map((p) => {
+                const s = services?.find((x) => x.id === p.service_id);
+                return (
+                  <tr key={p.id} className="border-b border-stone-100 last:border-0">
+                    <td className={cx(td, "text-ink-900")}>
+                      {p.org ? (
+                        <Link href={`/admin/organization/${p.org}`} className="font-semibold hover:underline">
+                          {name(p)}
+                        </Link>
+                      ) : (
+                        name(p)
+                      )}
+                    </td>
+                    <td className={cx(td, "text-stone-600")}>{p.description}</td>
+                    <td className={cx(td, "num text-ink-900")}>
+                      {money(p.amount, p.currency)}
+                      <span className="text-stone-500">{s ? per(s.interval) : ""}</span>
+                    </td>
+                    <td className={cx(td, "num text-stone-600")}>{day(p.paid_at)}</td>
+                  </tr>
+                );
+              })}
+              {payments && !subs.length && <Empty cols={4}>No active subscriptions. A family subscribes from Membership in its portal, or from a payment page you send.</Empty>}
+            </tbody>
+          </table>
+        </Card>
+      )}
+
+      {view === "prices" && <PriceList services={services} admin={admin} clients={clients ?? []} onChange={refresh} flash={flash} />}
+
+      {view === "formations" && <Formations formations={formations} payments={all} books={books} onChange={refresh} flash={flash} />}
+    </div>
+  );
+}
+
+function PaymentTable({ rows, name, empty }: { rows: Payment[]; name: (p: Payment) => string; empty: string }) {
+  return (
+    <Card>
+      <table className="w-full text-[12.5px]">
+        <thead>
+          <tr className="border-b border-stone-200">
+            {["Started", "Client", "For", "Amount", "Status", "Paid"].map((h) => (
+              <th key={h} className={th}>
+                {h}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((p) => (
+            <tr key={p.id} className="border-b border-stone-100 last:border-0">
+              <td className={cx(td, "num text-stone-600")}>{day(p.created_at)}</td>
+              <td className={cx(td, "text-ink-900")}>{name(p)}</td>
+              <td className={cx(td, "text-stone-600")}>
+                {p.description}
+                {p.mode === "subscription" && <span className="text-stone-400"> · subscription</span>}
+                {isTransfer(p) && <span className="text-stone-400"> · bank transfer</span>}
+              </td>
+              <td className={cx(td, "num text-ink-900")}>{money(p.amount, p.currency)}</td>
+              <td className={td}>
+                <Pill tone={statusTone(p.status)}>{STATUS_LABEL[p.status] ?? p.status}</Pill>
+              </td>
+              <td className={cx(td, "num text-stone-600")}>{day(p.paid_at)}</td>
+            </tr>
+          ))}
+          {!rows.length && <Empty cols={6}>{empty}</Empty>}
+        </tbody>
+      </table>
+    </Card>
+  );
+}
+
+function PaymentsView({ all, name, loaded }: { all: Payment[]; name: (p: Payment) => string; loaded: boolean }) {
+  const [filter, setFilter] = useState<"all" | "paid" | "pending" | "canceled">("all");
+  const [solution, setSolution] = useState<"all" | Service["solution"]>("all");
+  const rows = all.filter((p) => (filter === "all" || p.status === filter) && (solution === "all" || p.solution === solution));
+  const chip = (on: boolean) =>
+    cx("h-8 rounded-full border px-3 text-[12px] font-semibold", on ? "border-ink-900 text-ink-900" : "border-stone-200 text-stone-500 hover:text-ink-900");
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
         {(
           [
-            ["Received", money(paidIn)],
-            ["Active subscriptions", String(subs)],
-            ["Awaiting payment", String(payments.filter((p) => p.status === "pending").length)],
-            ["Formation requests", String(formations.length)],
-          ] as [string, string][]
-        ).map(([k, v]) => (
-          <Card key={k} className="px-5 py-4">
-            <div className="text-[11.5px] text-stone-500">{k}</div>
-            <div className="num mt-1 text-[22px] font-semibold text-ink-900">{v}</div>
-          </Card>
+            ["all", "All"],
+            ["paid", "Paid"],
+            ["pending", "Awaiting payment"],
+            ["canceled", "Not completed"],
+          ] as const
+        ).map(([id, label]) => (
+          <button key={id} onClick={() => setFilter(id)} className={chip(filter === id)}>
+            {label}
+            <span className="num ml-1.5 text-stone-400">{id === "all" ? all.length : all.filter((p) => p.status === id).length}</span>
+          </button>
         ))}
+        <select
+          aria-label="Solution"
+          className="ml-auto h-8 rounded-[8px] border border-stone-200 bg-transparent px-2 text-[12px] text-ink-900"
+          value={solution}
+          onChange={(e) => setSolution(e.target.value as typeof solution)}
+        >
+          <option value="all">All solutions</option>
+          <option value="multi-family">Multi-Family Office</option>
+          <option value="corporate">Corporate Solution</option>
+        </select>
       </div>
+      <PaymentTable rows={rows} name={name} empty={loaded ? "No payments match." : "Loading…"} />
+      <p className="text-[11.5px] text-stone-500">
+        Card and bank-account payments are confirmed with Stripe each time Treasury opens. A payment page not used within 24 hours shows as not completed.
+      </p>
+    </div>
+  );
+}
 
-      <section>
-        <div className="mb-2 flex items-center justify-between">
-          <h2 className="text-[14px] font-semibold text-ink-900">Price list</h2>
-          {admin && !adding && (
-            <GhostButton onClick={() => setAdding(true)}>
+function PriceList({
+  services,
+  admin,
+  clients,
+  onChange,
+  flash,
+}: {
+  services: Service[] | null;
+  admin: boolean;
+  clients: { id: string; name: string; tenant_id: string | null }[];
+  onChange: () => void;
+  flash: (t: string) => void;
+}) {
+  const [editing, setEditing] = useState<string | "new" | null>(null);
+  return (
+    <div className="space-y-6">
+      <Section
+        title="Services"
+        action={
+          admin &&
+          editing !== "new" && (
+            <GhostButton onClick={() => setEditing("new")}>
               <Plus size={13} /> Add a service
             </GhostButton>
-          )}
-        </div>
-        {adding && (
-          <NewService
-            onCancel={() => setAdding(false)}
+          )
+        }
+      >
+        {editing === "new" && (
+          <ServiceForm
+            onCancel={() => setEditing(null)}
             onSaved={(n) => {
-              setAdding(false);
-              setVersion((v) => v + 1);
+              setEditing(null);
+              onChange();
               flash(`${n} added to the price list`);
             }}
           />
@@ -157,164 +426,170 @@ export function BillingDesk() {
               </tr>
             </thead>
             <tbody>
-              {(services ?? []).map((s) => (
-                <tr key={s.id} className="border-b border-stone-100 last:border-0">
-                  <td className={td}>
-                    <div className="font-semibold text-ink-900">{s.name}</div>
-                    {s.description && <div className="text-[11.5px] text-stone-500">{s.description}</div>}
-                  </td>
-                  <td className={cx(td, "text-stone-600")}>{SOLUTION[s.solution]}</td>
-                  <td className={cx(td, "num text-ink-900")}>
-                    {money(s.amount, s.currency)}
-                    <span className="text-stone-500">{per(s.interval)}</span>
-                  </td>
-                  <td className={td}>{!s.active && <Pill tone="neutral">Off the list</Pill>}</td>
-                  <td className={cx(td, "text-right")}>
-                    {admin && (
-                      <button
-                        onClick={async () => {
-                          const { error } = await supabaseBrowser()!.from("billing_services").update({ active: !s.active }).eq("id", s.id);
-                          flash(error?.message ?? (s.active ? `${s.name} taken off the list` : `${s.name} back on the list`));
-                          setVersion((v) => v + 1);
+              {(services ?? []).map((s) =>
+                editing === s.id ? (
+                  <tr key={s.id}>
+                    <td colSpan={5} className="p-3">
+                      <ServiceForm
+                        initial={s}
+                        onCancel={() => setEditing(null)}
+                        onSaved={(n) => {
+                          setEditing(null);
+                          onChange();
+                          flash(`${n} updated`);
                         }}
-                        className="text-[12px] text-stone-500 hover:text-ink-900"
-                      >
-                        {s.active ? "Take off the list" : "Put back"}
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-              {services && !services.length && (
-                <tr>
-                  <td colSpan={5} className="px-5 py-8 text-center text-stone-500">
-                    No services yet. Add your Multi-Family Office plans and Corporate Solution fees.
-                  </td>
-                </tr>
+                      />
+                    </td>
+                  </tr>
+                ) : (
+                  <tr key={s.id} className={cx("border-b border-stone-100 last:border-0", !s.active && "opacity-60")}>
+                    <td className={td}>
+                      <div className="font-semibold text-ink-900">{s.name}</div>
+                      {s.description && <div className="text-[11.5px] text-stone-500">{s.description}</div>}
+                    </td>
+                    <td className={cx(td, "text-stone-600")}>{SOLUTION[s.solution]}</td>
+                    <td className={cx(td, "num text-ink-900")}>
+                      {money(s.amount, s.currency)}
+                      <span className="text-stone-500">{per(s.interval)}</span>
+                    </td>
+                    <td className={td}>{!s.active && <Pill tone="neutral">Off the list</Pill>}</td>
+                    <td className={cx(td, "whitespace-nowrap text-right")}>
+                      {admin && (
+                        <span className="flex justify-end gap-4 text-[12px]">
+                          <button onClick={() => setEditing(s.id)} className="text-stone-500 hover:text-ink-900">
+                            Edit
+                          </button>
+                          <button
+                            onClick={async () => {
+                              const { error } = await supabaseBrowser()!.from("billing_services").update({ active: !s.active }).eq("id", s.id);
+                              flash(error?.message ?? (s.active ? `${s.name} taken off the list` : `${s.name} back on the list`));
+                              onChange();
+                            }}
+                            className="text-stone-500 hover:text-ink-900"
+                          >
+                            {s.active ? "Take off the list" : "Put back"}
+                          </button>
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                ),
               )}
+              {services && !services.length && <Empty cols={5}>No services yet. Add your Multi-Family Office plans and Corporate Solution fees.</Empty>}
             </tbody>
           </table>
         </Card>
         <p className="mt-2 text-[11.5px] text-stone-500">
-          Company formation requests are priced by the quote in the formation form (jurisdiction, entity type and services); the price list here is for subscriptions and other
-          fees.
+          A new price applies to payment pages created from now on; subscriptions already running keep the price they started with. Company formations are priced by the quote in
+          the formation form.
         </p>
-      </section>
-
-      <PaymentLink services={(services ?? []).filter((s) => s.active)} clients={clients ?? []} onCreated={() => setVersion((v) => v + 1)} />
-
-      <section>
-        <h2 className="mb-2 text-[14px] font-semibold text-ink-900">Payments</h2>
-        <Card>
-          <table className="w-full text-[12.5px]">
-            <thead>
-              <tr className="border-b border-stone-200">
-                {["Started", "Client", "For", "Amount", "Status", "Paid"].map((h) => (
-                  <th key={h} className={th}>
-                    {h}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {payments.map((p) => (
-                <tr key={p.id} className="border-b border-stone-100 last:border-0">
-                  <td className={cx(td, "num text-stone-600")}>{day(p.created_at)}</td>
-                  <td className={cx(td, "text-ink-900")}>{p.org ? name(p.org) : (p.email ?? "Public request")}</td>
-                  <td className={cx(td, "text-stone-600")}>
-                    {p.description}
-                    {p.mode === "subscription" && <span className="text-stone-400"> · subscription</span>}
-                  </td>
-                  <td className={cx(td, "num text-ink-900")}>{money(p.amount, p.currency)}</td>
-                  <td className={td}>
-                    <Pill tone={statusTone(p.status)}>
-                      {p.status === "paid" ? "Paid" : p.status === "pending" ? "Awaiting payment" : p.status === "canceled" ? "Not completed" : "Failed"}
-                    </Pill>
-                  </td>
-                  <td className={cx(td, "num text-stone-600")}>{day(p.paid_at)}</td>
-                </tr>
-              ))}
-              {!payments.length && (
-                <tr>
-                  <td colSpan={6} className="px-5 py-8 text-center text-stone-500">
-                    No payments yet.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </Card>
-      </section>
-
-      <section>
-        <h2 className="mb-2 text-[14px] font-semibold text-ink-900">Company formation requests</h2>
-        <Card>
-          <table className="w-full text-[12.5px]">
-            <thead>
-              <tr className="border-b border-stone-200">
-                {["Received", "Reference", "Company", "Where", "Contact", "Quote", "Payment"].map((h) => (
-                  <th key={h} className={th}>
-                    {h}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {formations.map((f) => {
-                const p = payments.find((x) => x.id === f.payment_id);
-                return (
-                  <tr key={f.ref} className="border-b border-stone-100 last:border-0">
-                    <td className={cx(td, "num text-stone-600")}>{day(f.created_at)}</td>
-                    <td className={cx(td, "font-semibold text-ink-900")}>{f.ref}</td>
-                    <td className={cx(td, "text-ink-900")}>{f.company}</td>
-                    <td className={cx(td, "text-stone-600")}>
-                      {f.entity_type}, {f.jurisdiction}
-                    </td>
-                    <td className={cx(td, "text-stone-600")}>{f.email}</td>
-                    <td className={cx(td, "num text-ink-900")}>{money(f.total)}</td>
-                    <td className={td}>
-                      {f.pay_method === "wire" ? (
-                        <Pill tone="neutral">Bank transfer</Pill>
-                      ) : (
-                        <Pill tone={statusTone(p?.status ?? "pending")}>{p?.status === "paid" ? "Paid" : p?.status === "canceled" ? "Not completed" : "Awaiting payment"}</Pill>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-              {!formations.length && (
-                <tr>
-                  <td colSpan={7} className="px-5 py-8 text-center text-stone-500">
-                    No formation requests yet. They arrive here from the Form a new company page.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </Card>
-      </section>
+      </Section>
+      <PaymentLink services={(services ?? []).filter((s) => s.active)} clients={clients} onCreated={onChange} />
     </div>
   );
 }
 
-function NewService({ onCancel, onSaved }: { onCancel: () => void; onSaved: (name: string) => void }) {
-  const [solution, setSolution] = useState<Service["solution"]>("multi-family");
-  const [name, setName] = useState("");
-  const [description, setDescription] = useState("");
-  const [amount, setAmount] = useState("");
-  const [interval, setInterval] = useState<"" | "month" | "quarter" | "year">("month");
+function Formations({
+  formations,
+  payments,
+  books,
+  onChange,
+  flash,
+}: {
+  formations: Formation[];
+  payments: Payment[];
+  books: boolean;
+  onChange: () => void;
+  flash: (t: string) => void;
+}) {
+  const [busy, setBusy] = useState<string | null>(null);
+  return (
+    <div className="space-y-2">
+      <Card>
+        <table className="w-full text-[12.5px]">
+          <thead>
+            <tr className="border-b border-stone-200">
+              {["Received", "Reference", "Company", "Where", "Contact", "Quote", "Payment", ""].map((h, i) => (
+                <th key={i} className={th}>
+                  {h}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {formations.map((f) => {
+              const p = payments.find((x) => x.id === f.payment_id);
+              const wire = f.pay_method === "wire";
+              return (
+                <tr key={f.ref} className="border-b border-stone-100 last:border-0">
+                  <td className={cx(td, "num text-stone-600")}>{day(f.created_at)}</td>
+                  <td className={cx(td, "font-semibold text-ink-900")}>{f.ref}</td>
+                  <td className={cx(td, "text-ink-900")}>{f.company}</td>
+                  <td className={cx(td, "text-stone-600")}>
+                    {f.entity_type}, {f.jurisdiction}
+                  </td>
+                  <td className={cx(td, "text-stone-600")}>{f.email}</td>
+                  <td className={cx(td, "num text-ink-900")}>{money(f.total)}</td>
+                  <td className={td}>
+                    <Pill tone={statusTone(p?.status ?? "pending")}>
+                      {p?.status === "paid"
+                        ? wire
+                          ? "Transfer received"
+                          : "Paid by card"
+                        : wire
+                          ? "Transfer expected"
+                          : (STATUS_LABEL[p?.status ?? "pending"] ?? "Awaiting payment")}
+                    </Pill>
+                  </td>
+                  <td className={cx(td, "whitespace-nowrap text-right")}>
+                    {wire && !p && books && (
+                      <button
+                        disabled={busy === f.ref}
+                        onClick={async () => {
+                          setBusy(f.ref);
+                          const { error } = await supabaseBrowser()!.rpc("formation_transfer_received", { p_ref: f.ref });
+                          setBusy(null);
+                          flash(error?.message ?? `Transfer recorded for ${f.company}`);
+                          onChange();
+                        }}
+                        className="text-[12px] font-semibold text-ink-900 hover:underline disabled:opacity-50"
+                      >
+                        {busy === f.ref ? "Recording…" : "Record transfer received"}
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+            {!formations.length && <Empty cols={8}>No formation requests yet. They arrive here from the Form a new company page.</Empty>}
+          </tbody>
+        </table>
+      </Card>
+      <p className="text-[11.5px] text-stone-500">
+        Card payments are confirmed by Stripe. For a bank transfer, record it once the money is in the account; it then counts in Treasury&apos;s totals and the audit log.
+      </p>
+    </div>
+  );
+}
+
+function ServiceForm({ initial, onCancel, onSaved }: { initial?: Service; onCancel: () => void; onSaved: (name: string) => void }) {
+  const [solution, setSolution] = useState<Service["solution"]>(initial?.solution ?? "multi-family");
+  const [name, setName] = useState(initial?.name ?? "");
+  const [description, setDescription] = useState(initial?.description ?? "");
+  const [amount, setAmount] = useState(initial ? String(initial.amount) : "");
+  const [interval, setInterval] = useState<"" | "month" | "quarter" | "year">(initial ? (initial.interval ?? "") : "month");
   const [error, setError] = useState<string | null>(null);
   return (
-    <Card className="mb-3 p-5">
+    <Card className={initial ? "p-5" : "mb-3 p-5"}>
       <form
         className="space-y-4"
         onSubmit={async (e) => {
           e.preventDefault();
           const n = Number(amount.replace(/[^0-9.]/g, ""));
           if (!name.trim() || !(n > 0)) return setError("Enter a name and a price.");
-          const { error: err } = await supabaseBrowser()!
-            .from("billing_services")
-            .insert({ solution, name: name.trim(), description: description.trim(), amount: n, interval: interval || null });
+          const row = { solution, name: name.trim(), description: description.trim(), amount: n, interval: interval || null };
+          const t = supabaseBrowser()!.from("billing_services");
+          const { error: err } = initial ? await t.update(row).eq("id", initial.id) : await t.insert(row);
           if (err) return setError(err.message);
           onSaved(name.trim());
         }}
@@ -350,9 +625,7 @@ function NewService({ onCancel, onSaved }: { onCancel: () => void; onSaved: (nam
           <input className={field} value={description} onChange={(e) => setDescription(e.target.value)} />
         </label>
         <div className="flex items-center gap-2">
-          <ActionButton color="var(--tenant-ink)" type="submit">
-            Add to the price list
-          </ActionButton>
+          <Primary type="submit">{initial ? "Save changes" : "Add to the price list"}</Primary>
           <GhostButton onClick={onCancel}>Cancel</GhostButton>
           {error && <span className="text-[12.5px] text-[#9A4422]">{error}</span>}
         </div>
@@ -368,6 +641,7 @@ function PaymentLink({ services, clients, onCreated }: { services: Service[]; cl
   const [url, setUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
   const mine = clients.filter((c) => !c.tenant_id);
   return (
     <section>
@@ -376,7 +650,7 @@ function PaymentLink({ services, clients, onCreated }: { services: Service[]; cl
         <div className="flex flex-wrap items-end gap-3">
           <label className="w-[240px]">
             <span className={fieldLabel}>Client</span>
-            <select className={field} value={org} onChange={(e) => (setOrg(e.target.value), setUrl(null))}>
+            <select className={field} value={org} onChange={(e) => (setOrg(e.target.value), setUrl(null), setCopied(false))}>
               <option value="">{mine.length ? "Choose…" : "No clients yet"}</option>
               {mine.map((c) => (
                 <option key={c.id} value={c.id}>
@@ -387,7 +661,7 @@ function PaymentLink({ services, clients, onCreated }: { services: Service[]; cl
           </label>
           <label className="w-[300px]">
             <span className={fieldLabel}>Service</span>
-            <select className={field} value={service} onChange={(e) => (setService(e.target.value), setUrl(null))}>
+            <select className={field} value={service} onChange={(e) => (setService(e.target.value), setUrl(null), setCopied(false))}>
               <option value="">{services.length ? "Choose…" : "Add a service first"}</option>
               {services.map((s) => (
                 <option key={s.id} value={s.id}>
@@ -397,8 +671,7 @@ function PaymentLink({ services, clients, onCreated }: { services: Service[]; cl
               ))}
             </select>
           </label>
-          <ActionButton
-            color="var(--tenant-ink)"
+          <Primary
             disabled={!org || !service || busy}
             onClick={async () => {
               setBusy(true);
@@ -414,16 +687,16 @@ function PaymentLink({ services, clients, onCreated }: { services: Service[]; cl
             }}
           >
             {busy ? "Creating…" : "Create payment page"}
-          </ActionButton>
+          </Primary>
         </div>
         {url && (
           <div className="mt-4 flex items-center gap-2 rounded-[8px] border border-stone-200 bg-stone-50 px-3 py-2">
             <span className="min-w-0 flex-1 truncate text-[12px] text-ink-900">{url}</span>
             <button
-              onClick={() => void navigator.clipboard.writeText(url)}
+              onClick={() => void navigator.clipboard.writeText(url).then(() => setCopied(true))}
               className="flex h-8 items-center gap-1 rounded-[8px] border border-stone-200 bg-white px-2.5 text-[12px] font-semibold text-ink-900"
             >
-              <Copy size={12} /> Copy
+              <Copy size={12} /> {copied ? "Copied" : "Copy"}
             </button>
           </div>
         )}

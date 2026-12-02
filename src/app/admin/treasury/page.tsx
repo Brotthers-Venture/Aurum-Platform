@@ -24,7 +24,7 @@ async function Billing({ searchParams }: { searchParams: Promise<{ tab?: string;
   const [{ tab, filter }, fx] = await Promise.all([searchParams, reportingRate()]);
   const t = tabs.includes(tab as BillingTab) ? (tab as BillingTab) : "overview";
   return (
-    <LiveOrSample live={<BillingDesk />}>
+    <LiveOrSample live={<BillingDesk tab={tab} />}>
       <BillingWorkspace key={`${t}-${filter ?? ""}`} tab={t} filter={filter} brlPerUsd={fx.rate} />
     </LiveOrSample>
   );

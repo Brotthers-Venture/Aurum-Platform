@@ -14,6 +14,8 @@ import { FAMILIES } from "@/lib/wealth";
 import { hexaHref, hexaOf, type Hexa, type HexaId, type HexaPage } from "@/lib/hexa";
 import { TEAM_CHANNEL } from "@/lib/chat";
 import { useHexas } from "./useHexas";
+import { useDesk } from "@/lib/desk";
+import { TREASURY_PAGES } from "@/lib/treasury-pages";
 
 const KEY = "aurum-hexa-collapsed";
 const LAST_KEY = "aurum-solution-last";
@@ -119,15 +121,18 @@ function Room({ defaultCollapsed }: { defaultCollapsed: boolean }) {
   };
 
   const outsider = member.party !== "employee";
+  const live = useDesk().mode === "live";
   const pagesOf = (h: Hexa): HexaPage[] => {
     if (outsider && (h.id === "pmo" || h.id === "communication")) return [];
+    // On the shared database, Treasury's pages are the live ones (payments through Stripe), not the sample invoicing.
+    if (h.id === "billing" && live) return TREASURY_PAGES.map((p) => ({ label: p.label, href: p.id === "overview" ? h.base : `${h.base}?tab=${p.id}` }));
     if (h.id === "multi-family" && member.party === "tenant")
       return h.pages.filter((p) => !p.group || FAMILIES.some((f) => f.tenantId === member.org && p.href.endsWith(`/${f.id}`)));
     return h.pages;
   };
   // a room opens to its pages, and for people at the firm also to its team channel
   const hasTree = (h: Hexa) => pagesOf(h).length > 0 || (!outsider && !!TEAM_CHANNEL[h.id]);
-  const badgeOf = (h: Hexa) => (outsider ? 0 : (h.badge ?? 0));
+  const badgeOf = (h: Hexa) => (outsider || (live && h.id === "billing") ? 0 : (h.badge ?? 0));
   const name = (h: Hexa) => (h.firm ? moduleName(brand, h.firm) : h.name);
   const hrefOf = (h: Hexa) => (isSolution(h.id) && last[h.id]) || hexaHref(h, member);
   const solutions = SOLUTIONS.map((s) => ({ ...s, h: list.find((h) => h.id === s.id) })).filter((s): s is (typeof SOLUTIONS)[number] & { h: Hexa } => !!s.h);
