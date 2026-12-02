@@ -413,9 +413,9 @@ export function OrgProfile({ id }: { id: string }) {
           </div>
         </Card>
       </div>
-      {org.kind === "client" && (
+      {(org.kind === "client" || org.kind === "gp") && (
         <Card className="p-5">
-          <BankAccounts org={org.id} />
+          <BankAccounts org={org.id} funds={org.kind === "gp" ? [] : undefined} />
         </Card>
       )}
       {org.kind === "tenant" && (

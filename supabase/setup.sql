@@ -1977,3 +1977,13 @@ create policy transactions_rw on linked_transactions for all using (can_see_org(
 
 grant select, insert, update on bank_holders, linked_accounts, linked_transactions to authenticated;
 grant delete on linked_transactions to authenticated;
+
+-- ════════ 20261202010000_bank_accounts_by_fund.sql ════════
+-- Bank accounts for funds (2 Dec 2026)
+--
+-- A GP connects its funds' operating accounts the same way a family connects its own: the account belongs to the GP's
+-- organisation, and is labelled with the fund or vehicle it serves. The GP's people and the firm's staff see them.
+-- Safe to run again.
+
+alter table linked_accounts add column if not exists fund text;
+create index if not exists linked_accounts_by_org_fund on linked_accounts (org, fund);

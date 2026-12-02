@@ -24,6 +24,7 @@ type Account = {
   available_balance: number | null;
   balance_at: string | null;
   transactions_at: string | null;
+  fund: string | null;
 };
 type Txn = { id: string; account_id: string; amount: number; currency: string; description: string; status: string; transacted_at: string };
 
@@ -61,7 +62,9 @@ const money = (n: number | null, currency = "usd") => (n === null ? "—" : new 
 const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "never");
 const kind = (a: Account) => (a.subcategory || a.category).replace(/_/g, " ");
 
-export function BankAccounts({ org, compact }: { org?: string; compact?: boolean }) {
+export function BankAccounts({ org, compact, funds }: { org?: string; compact?: boolean; /** a GP's funds: each account is labelled with the fund it serves */ funds?: string[] }) {
+  const forFunds = funds !== undefined;
+  const [fund, setFund] = useState("");
   const [accounts, setAccounts] = useState<Account[] | null>(null);
   const [txns, setTxns] = useState<Txn[]>([]);
   const [open, setOpen] = useState<string | null>(null);
@@ -100,6 +103,7 @@ export function BankAccounts({ org, compact }: { org?: string; compact?: boolean
   const connect = async () => {
     setMessage(null);
     if (!PK) return setMessage("Bank connections aren't set up yet: the Stripe publishable key is missing in Vercel.");
+    if (forFunds && !fund.trim()) return setMessage("Enter which fund or vehicle the account is for, then connect.");
     setBusy("connect");
     try {
       const { clientSecret, sessionId, org: o } = await post<{ clientSecret: string; sessionId: string; org: string }>("/api/bank/session", { org });
@@ -110,7 +114,7 @@ export function BankAccounts({ org, compact }: { org?: string; compact?: boolean
         setMessage("No account was connected.");
         return;
       }
-      const { saved } = await post<{ saved: number }>("/api/bank/save", { sessionId, org: o });
+      const { saved } = await post<{ saved: number }>("/api/bank/save", { sessionId, org: o, fund: forFunds ? fund : undefined });
       setMessage(`${saved} account${saved === 1 ? "" : "s"} connected. Press Refresh on an account to bring in its transactions.`);
       await load();
     } catch (e) {
@@ -150,6 +154,8 @@ export function BankAccounts({ org, compact }: { org?: string; compact?: boolean
   };
 
   const live = (accounts ?? []).filter((a) => a.status !== "disconnected");
+  // A GP's accounts read fund by fund.
+  const shown = forFunds && accounts ? [...accounts].sort((x, y) => (x.fund ?? "").localeCompare(y.fund ?? "")) : (accounts ?? []);
   const total = live.filter((a) => a.category === "cash" && a.currency === "usd").reduce((s, a) => s + (a.current_balance ?? 0), 0);
 
   return (
@@ -158,17 +164,38 @@ export function BankAccounts({ org, compact }: { org?: string; compact?: boolean
         <div>
           {!compact && <h2 className="text-[20px] font-semibold text-ink-900">Bank accounts</h2>}
           <p className="mt-1 max-w-[620px] text-[12.5px] leading-relaxed text-stone-600">
-            Connect accounts through Stripe: you log in to your bank in Stripe&apos;s window, and we never see your bank password. We keep balances and transactions, read only.
+            {forFunds
+              ? "Each fund's operating accounts, connected through Stripe: the bank login happens in Stripe's window, and we never see the password. Balances and transactions, read only."
+              : "Connect accounts through Stripe: you log in to your bank in Stripe's window, and we never see your bank password. We keep balances and transactions, read only."}
           </p>
         </div>
-        <button
-          onClick={connect}
-          disabled={busy === "connect"}
-          className="inline-flex h-9 items-center gap-1.5 rounded-[10px] px-4 text-[13px] font-semibold text-white disabled:opacity-60"
-          style={{ background: "var(--tenant-ink)" }}
-        >
-          <Plus size={14} /> {busy === "connect" ? "Opening…" : "Connect a bank"}
-        </button>
+        <div className="flex items-end gap-2">
+          {forFunds && (
+            <label className="text-[11.5px] text-stone-500">
+              For fund or vehicle
+              <input
+                list="bank-funds"
+                value={fund}
+                onChange={(e) => setFund(e.target.value)}
+                placeholder="e.g. STX-Anchor"
+                className="mt-1 block h-9 w-[220px] rounded-[8px] border border-stone-300 bg-white px-2.5 text-[13px] text-ink-900 focus:border-ink-900 focus:outline-none"
+              />
+              <datalist id="bank-funds">
+                {[...new Set([...(funds ?? []), ...(accounts ?? []).map((a) => a.fund).filter(Boolean)])].map((f) => (
+                  <option key={f} value={f!} />
+                ))}
+              </datalist>
+            </label>
+          )}
+          <button
+            onClick={connect}
+            disabled={busy === "connect"}
+            className="inline-flex h-9 items-center gap-1.5 rounded-[10px] px-4 text-[13px] font-semibold disabled:opacity-60"
+            style={{ background: "var(--d-accent-fill, var(--tenant-ink))", color: "var(--d-on-accent, #fff)" }}
+          >
+            <Plus size={14} /> {busy === "connect" ? "Opening…" : "Connect a bank"}
+          </button>
+        </div>
       </div>
       {test && (
         <p className="rounded-[8px] border border-stone-200 bg-stone-50 px-3 py-2 text-[12px] text-stone-600">
@@ -191,7 +218,7 @@ export function BankAccounts({ org, compact }: { org?: string; compact?: boolean
         <div className="rounded-[12px] border border-dashed border-stone-300 px-6 py-10 text-center text-[13px] text-stone-500">No bank accounts connected yet.</div>
       ) : (
         <ul className="divide-y divide-stone-100 rounded-[12px] border border-stone-200 bg-white">
-          {accounts.map((a) => (
+          {shown.map((a) => (
             <li key={a.id}>
               <div className="flex items-center gap-4 px-5 py-3.5">
                 <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] bg-stone-100 text-stone-600">
@@ -202,6 +229,7 @@ export function BankAccounts({ org, compact }: { org?: string; compact?: boolean
                     {a.display_name || kind(a)} {a.last4 && <span className="font-normal text-stone-500">•• {a.last4}</span>}
                   </div>
                   <div className="text-[11.5px] capitalize text-stone-500">
+                    {a.fund && <span className="normal-case font-semibold text-ink-900">{a.fund} · </span>}
                     {a.institution} · {kind(a)}
                     {a.status === "disconnected" && <span className="normal-case text-[#9A4422]"> · disconnected</span>}
                   </div>
