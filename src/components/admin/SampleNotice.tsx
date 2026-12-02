@@ -5,6 +5,8 @@ import { useDesk } from "@/lib/desk";
 
 /** Screens that read and write the shared database. Everything else still shows the built-in sample data. */
 const LIVE = [
+  /^\/admin\/fund\/funds(\/[^/]+)?$/,
+  /^\/admin\/fund\/investors$/,
   /^\/admin\/compliance/,
   /^\/admin\/pmo/,
   /^\/admin\/tenants/,

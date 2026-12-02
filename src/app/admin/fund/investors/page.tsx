@@ -6,6 +6,8 @@ import { Download, UserPlus } from "lucide-react";
 import { Button, ButtonLink, PageHeader, Panel, Status } from "@/components/ui";
 import { capitalAccounts, fundById, funds, investorById, investors, profileChangeRequests, toUSD } from "@/lib/data";
 import { date } from "@/lib/format";
+import { LiveOrSample } from "@/components/orgs/Orgs";
+import { LiveInvestors } from "@/components/fund/LiveRegister";
 
 export const metadata: Metadata = { title: "Investors" };
 
@@ -59,64 +61,66 @@ export default async function InvestorsPage() {
     .sort((a, b) => b.commitmentUsd - a.commitmentUsd);
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        eyebrow="Administration"
-        title="Investors"
-        description="Investor master records shared across every vehicle. One profile, many commitments."
-        actions={
-          <>
-            <Button variant="secondary">
-              <Download size={14} strokeWidth={1.8} /> Export
-            </Button>
-            <ButtonLink href="/admin/fund/onboarding">
-              <UserPlus size={14} strokeWidth={1.8} /> Invite investor
-            </ButtonLink>
-          </>
-        }
-      />
-      <InvestorsView vehicles={vehicles} master={master} fxNote={`Vehicle registers in fund currency · totals by investor in USD, ${fxLabel(fx)}`} />
-      <Panel title="Profile change requests" actions={<span className="text-stone-500">Submitted by investors from the portal</span>} flush>
-        <table className="data-table">
-          <thead>
-            <tr>
-              <th>Investor</th>
-              <th>Change</th>
-              <th>From</th>
-              <th>To</th>
-              <th>Control</th>
-              <th>Submitted</th>
-              <th>Status</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {profileChangeRequests.map((r) => (
-              <tr key={r.id}>
-                <td className="font-semibold">{investorById(r.investorId)?.name}</td>
-                <td>{r.field}</td>
-                <td className="text-[12px] text-stone-500">{r.from}</td>
-                <td className="text-[12px] text-ink-900">{r.to}</td>
-                <td className="text-[12px] text-stone-600">{r.control}</td>
-                <td className="num text-stone-600">
-                  {date(r.submitted)}
-                  <div className="text-[11px] text-stone-400">{r.submittedBy}</div>
-                </td>
-                <td>
-                  <Status value={r.status} />
-                </td>
-                <td className="r">
-                  {r.status === "Pending review" && (
-                    <Button size="sm" variant="secondary">
-                      Review
-                    </Button>
-                  )}
-                </td>
+    <LiveOrSample live={<LiveInvestors />}>
+      <div className="space-y-6">
+        <PageHeader
+          eyebrow="Administration"
+          title="Investors"
+          description="Investor master records shared across every vehicle. One profile, many commitments."
+          actions={
+            <>
+              <Button variant="secondary">
+                <Download size={14} strokeWidth={1.8} /> Export
+              </Button>
+              <ButtonLink href="/admin/fund/onboarding">
+                <UserPlus size={14} strokeWidth={1.8} /> Invite investor
+              </ButtonLink>
+            </>
+          }
+        />
+        <InvestorsView vehicles={vehicles} master={master} fxNote={`Vehicle registers in fund currency · totals by investor in USD, ${fxLabel(fx)}`} />
+        <Panel title="Profile change requests" actions={<span className="text-stone-500">Submitted by investors from the portal</span>} flush>
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Investor</th>
+                <th>Change</th>
+                <th>From</th>
+                <th>To</th>
+                <th>Control</th>
+                <th>Submitted</th>
+                <th>Status</th>
+                <th />
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </Panel>
-    </div>
+            </thead>
+            <tbody>
+              {profileChangeRequests.map((r) => (
+                <tr key={r.id}>
+                  <td className="font-semibold">{investorById(r.investorId)?.name}</td>
+                  <td>{r.field}</td>
+                  <td className="text-[12px] text-stone-500">{r.from}</td>
+                  <td className="text-[12px] text-ink-900">{r.to}</td>
+                  <td className="text-[12px] text-stone-600">{r.control}</td>
+                  <td className="num text-stone-600">
+                    {date(r.submitted)}
+                    <div className="text-[11px] text-stone-400">{r.submittedBy}</div>
+                  </td>
+                  <td>
+                    <Status value={r.status} />
+                  </td>
+                  <td className="r">
+                    {r.status === "Pending review" && (
+                      <Button size="sm" variant="secondary">
+                        Review
+                      </Button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Panel>
+      </div>
+    </LiveOrSample>
   );
 }

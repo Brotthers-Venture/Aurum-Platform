@@ -11,6 +11,8 @@ import { reportingRate } from "@/lib/fx-server";
 import { fundsForGp } from "@/lib/gpData";
 import { gps } from "@/lib/gps";
 import { moneyShort } from "@/lib/format";
+import { LiveOrSample } from "@/components/orgs/Orgs";
+import { LiveFunds } from "@/components/fund/LiveRegister";
 
 export const metadata: Metadata = { title: "Funds" };
 
@@ -40,18 +42,20 @@ export default async function FundsPage() {
       };
     });
   return (
-    <div className="space-y-6">
-      <PageHeader
-        eyebrow="Administration"
-        title="Funds"
-        description="Private funds, offshore vehicles and SPVs under administration, by manager. Totals in USD; BRL vehicles at the reporting rate."
-        actions={
-          <ButtonLink href="/admin/fund/funds/new">
-            <Plus size={14} strokeWidth={2} /> New vehicle
-          </ButtonLink>
-        }
-      />
-      <ByManager groups={groups} noun={["vehicle", "vehicles"]} panels />
-    </div>
+    <LiveOrSample live={<LiveFunds />}>
+      <div className="space-y-6">
+        <PageHeader
+          eyebrow="Administration"
+          title="Funds"
+          description="Private funds, offshore vehicles and SPVs under administration, by manager. Totals in USD; BRL vehicles at the reporting rate."
+          actions={
+            <ButtonLink href="/admin/fund/funds/new">
+              <Plus size={14} strokeWidth={2} /> New vehicle
+            </ButtonLink>
+          }
+        />
+        <ByManager groups={groups} noun={["vehicle", "vehicles"]} panels />
+      </div>
+    </LiveOrSample>
   );
 }

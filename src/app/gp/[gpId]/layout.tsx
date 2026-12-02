@@ -1,5 +1,4 @@
 import { Suspense, type ReactNode } from "react";
-import { notFound } from "next/navigation";
 import { GpShell, type GpApproval, type GpSearchItem } from "@/components/gp/GpShell";
 import { gpById, gps } from "@/lib/gps";
 import { users } from "@/lib/access";
@@ -7,6 +6,7 @@ import { callsForGp, documentsForGp, fundsForGp, investorsForGp } from "@/lib/gp
 import { fundById, INDICATIVE_BRL_USD } from "@/lib/data";
 import { clients as commClients, people as commPeople } from "@/lib/comms";
 import { date, moneyShort } from "@/lib/format";
+import { LiveGpPortal } from "@/components/fund/LivePortals";
 
 export function generateStaticParams() {
   return gps.map((g) => ({ gpId: g.id }));
@@ -23,7 +23,8 @@ export default function GpPortalLayout({ children, params }: { children: ReactNo
 async function BrandedShell({ children, params }: { children: ReactNode; params: Promise<{ gpId: string }> }) {
   const { gpId } = await params;
   const gp = gpById(gpId);
-  if (!gp) notFound();
+  // A GP onboarded on the database (not one of the built-in sample managers) gets its live portal.
+  if (!gp) return <LiveGpPortal gpId={gpId} />;
   const principal = users.find((u) => u.role === "gp_principal" && u.scope.toLowerCase().includes(gp.shortName.split(" ")[0].toLowerCase()));
   const base = `/gp/${gp.id}`;
   const client = commClients.find((c) => c.gpId === gp.id);

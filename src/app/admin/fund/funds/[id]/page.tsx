@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { CurrentClasses, CurrentTerm } from "@/components/fund/EconomicsEditor";
 import { CallAmount } from "@/components/fund/CallAmount";
-import { notFound } from "next/navigation";
 import { ArrowLeft, Download, FileText, Plus, Scale } from "lucide-react";
 import { Button, ButtonLink, KeyValue, PageHeader, Panel, Stat, StatRow, Status } from "@/components/ui";
 import { Tabs } from "@/components/Tabs";
@@ -9,6 +8,8 @@ import { FundCorporateRecords } from "@/components/fund/FundCorporateRecords";
 import { corporateRecords } from "@/lib/corporateDocs";
 import { capitalAccounts, capitalCalls, distributions, documents, fundById, funds, fundTotals, investorById, onboarding } from "@/lib/data";
 import { date, money, moneyShort, multiple, pct } from "@/lib/format";
+import { LiveOrSample } from "@/components/orgs/Orgs";
+import { LiveFundPage } from "@/components/fund/LiveRegister";
 
 export function generateStaticParams() {
   return funds.map((f) => ({ id: f.id }));
@@ -22,7 +23,13 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 export default async function FundDetail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const f = fundById(id);
-  if (!f) notFound();
+  // Funds on the database have their own ids; the built-in sample funds are kept for anyone not signed in to it.
+  if (!f)
+    return (
+      <LiveOrSample live={<LiveFundPage id={id} />}>
+        <FundMissing />
+      </LiveOrSample>
+    );
   const t = fundTotals(f.id);
   const accounts = capitalAccounts.filter((c) => c.fundId === f.id).sort((a, b) => b.commitment - a.commitment);
   const calls = capitalCalls.filter((c) => c.fundId === f.id);
@@ -235,80 +242,93 @@ export default async function FundDetail({ params }: { params: Promise<{ id: str
   );
 
   return (
-    <div className="space-y-6">
-      <Link href="/admin/fund/funds" className="inline-flex items-center gap-1.5 text-[12px] font-medium text-stone-500 hover:text-ink-900">
-        <ArrowLeft size={14} strokeWidth={1.8} /> Funds
+    <LiveOrSample live={<LiveFundPage id={id} />}>
+      <div className="space-y-6">
+        <Link href="/admin/fund/funds" className="inline-flex items-center gap-1.5 text-[12px] font-medium text-stone-500 hover:text-ink-900">
+          <ArrowLeft size={14} strokeWidth={1.8} /> Funds
+        </Link>
+        <PageHeader
+          eyebrow={`${f.strategy} · ${f.domicile} · Vintage ${f.vintage}`}
+          title={
+            <span className="flex items-center gap-3">
+              {f.name} <Status value={f.status} />
+            </span>
+          }
+          actions={
+            <>
+              <ButtonLink href={`/admin/fund/funds/${f.id}/economics`} variant="secondary">
+                <Scale size={14} strokeWidth={1.8} /> LPA &amp; economics
+              </ButtonLink>
+              <Button variant="secondary">
+                <Download size={14} strokeWidth={1.8} /> Statements
+              </Button>
+              <Button>
+                <Plus size={14} strokeWidth={2} /> Capital call
+              </Button>
+            </>
+          }
+        />
+        <StatRow>
+          <Stat label="Commitments" value={moneyShort(t.commitment, f.currency)} sub={`${t.investors} partners`} />
+          <Stat label="Contributed" value={moneyShort(t.contributed, f.currency)} sub={`${pct(t.contributed / t.commitment, 0)} called`} />
+          <Stat label="Unfunded" value={moneyShort(t.unfunded, f.currency)} />
+          <Stat label="Distributed" value={moneyShort(t.distributed, f.currency)} />
+          <Stat label="NAV" value={moneyShort(t.nav, f.currency)} sub="As of Sep 30, 2026" />
+          <Stat label="TVPI" value={multiple(t.tvpi)} sub={`DPI ${multiple(t.dpi)}`} />
+        </StatRow>
+        <Tabs
+          tabs={[
+            { id: "overview", label: "Overview", content: overview },
+            { id: "capital", label: "Capital accounts", count: accounts.length, content: capital },
+            { id: "calls", label: "Capital calls", count: calls.length, content: callsTab },
+            { id: "dist", label: "Distributions", count: dists.length, content: distTab },
+            { id: "docs", label: "Documents", count: docs.length, content: docsTab },
+            {
+              id: "records",
+              label: "Corporate documents",
+              count: (corporateRecords[f.id] ?? []).length + (f.lei ? 1 : 0),
+              content: <FundCorporateRecords lei={f.lei} initial={corporateRecords[f.id] ?? []} />,
+            },
+            ...(pipeline.length
+              ? [
+                  {
+                    id: "onb",
+                    label: "Onboarding",
+                    count: pipeline.length,
+                    content: (
+                      <Panel flush>
+                        <ul className="divide-y divide-stone-100">
+                          {pipeline.map((o) => (
+                            <li key={o.id}>
+                              <Link href={`/admin/fund/onboarding/${o.id}`} className="flex items-center gap-4 px-5 py-3 text-[13px] hover:bg-stone-50">
+                                <span className="flex-1 font-semibold">{o.investorName}</span>
+                                <span className="num w-[120px] text-right">{m(o.commitment)}</span>
+                                <span className="w-[140px] text-right">
+                                  <Status value={o.status} />
+                                </span>
+                              </Link>
+                            </li>
+                          ))}
+                        </ul>
+                      </Panel>
+                    ),
+                  },
+                ]
+              : []),
+          ]}
+        />
+      </div>
+    </LiveOrSample>
+  );
+}
+
+function FundMissing() {
+  return (
+    <div className="py-16 text-center text-[13px] text-stone-500">
+      This fund isn&apos;t in the sample data.{" "}
+      <Link href="/admin/fund/funds" className="font-semibold text-ink-900 underline">
+        All funds
       </Link>
-      <PageHeader
-        eyebrow={`${f.strategy} · ${f.domicile} · Vintage ${f.vintage}`}
-        title={
-          <span className="flex items-center gap-3">
-            {f.name} <Status value={f.status} />
-          </span>
-        }
-        actions={
-          <>
-            <ButtonLink href={`/admin/fund/funds/${f.id}/economics`} variant="secondary">
-              <Scale size={14} strokeWidth={1.8} /> LPA &amp; economics
-            </ButtonLink>
-            <Button variant="secondary">
-              <Download size={14} strokeWidth={1.8} /> Statements
-            </Button>
-            <Button>
-              <Plus size={14} strokeWidth={2} /> Capital call
-            </Button>
-          </>
-        }
-      />
-      <StatRow>
-        <Stat label="Commitments" value={moneyShort(t.commitment, f.currency)} sub={`${t.investors} partners`} />
-        <Stat label="Contributed" value={moneyShort(t.contributed, f.currency)} sub={`${pct(t.contributed / t.commitment, 0)} called`} />
-        <Stat label="Unfunded" value={moneyShort(t.unfunded, f.currency)} />
-        <Stat label="Distributed" value={moneyShort(t.distributed, f.currency)} />
-        <Stat label="NAV" value={moneyShort(t.nav, f.currency)} sub="As of Sep 30, 2026" />
-        <Stat label="TVPI" value={multiple(t.tvpi)} sub={`DPI ${multiple(t.dpi)}`} />
-      </StatRow>
-      <Tabs
-        tabs={[
-          { id: "overview", label: "Overview", content: overview },
-          { id: "capital", label: "Capital accounts", count: accounts.length, content: capital },
-          { id: "calls", label: "Capital calls", count: calls.length, content: callsTab },
-          { id: "dist", label: "Distributions", count: dists.length, content: distTab },
-          { id: "docs", label: "Documents", count: docs.length, content: docsTab },
-          {
-            id: "records",
-            label: "Corporate documents",
-            count: (corporateRecords[f.id] ?? []).length + (f.lei ? 1 : 0),
-            content: <FundCorporateRecords lei={f.lei} initial={corporateRecords[f.id] ?? []} />,
-          },
-          ...(pipeline.length
-            ? [
-                {
-                  id: "onb",
-                  label: "Onboarding",
-                  count: pipeline.length,
-                  content: (
-                    <Panel flush>
-                      <ul className="divide-y divide-stone-100">
-                        {pipeline.map((o) => (
-                          <li key={o.id}>
-                            <Link href={`/admin/fund/onboarding/${o.id}`} className="flex items-center gap-4 px-5 py-3 text-[13px] hover:bg-stone-50">
-                              <span className="flex-1 font-semibold">{o.investorName}</span>
-                              <span className="num w-[120px] text-right">{m(o.commitment)}</span>
-                              <span className="w-[140px] text-right">
-                                <Status value={o.status} />
-                              </span>
-                            </Link>
-                          </li>
-                        ))}
-                      </ul>
-                    </Panel>
-                  ),
-                },
-              ]
-            : []),
-        ]}
-      />
     </div>
   );
 }

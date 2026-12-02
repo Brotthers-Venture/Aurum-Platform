@@ -12,6 +12,7 @@ import { ActionButton, Card, GhostButton, ModuleHeader, Pill, Toast, field, fiel
 import { useEffect } from "react";
 import { BankAccounts } from "@/components/bank/BankAccounts";
 import { Membership } from "@/components/billing/LiveBilling";
+import { GpFunds, useGpFundNames } from "@/components/fund/LiveRegister";
 
 /* Organisations created on the platform: GPs (Fund Solution → GPs), multi-family office tenants (Tenants) and their
    clients. Signed in to the database these replace the sample lists; in the demo the sample lists stay. */
@@ -414,9 +415,11 @@ export function OrgProfile({ id }: { id: string }) {
           </div>
         </Card>
       </div>
-      {(org.kind === "client" || org.kind === "gp") && (
+      {org.kind === "gp" && <GpFunds gp={org.id} />}
+      {org.kind === "gp" && <GpBank gp={org.id} />}
+      {org.kind === "client" && (
         <Card className="p-5">
-          <BankAccounts org={org.id} funds={org.kind === "gp" ? [] : undefined} />
+          <BankAccounts org={org.id} />
         </Card>
       )}
       {org.kind === "client" && !org.tenant_id && (
@@ -456,6 +459,16 @@ function TenantClients({ tenant }: { tenant: string }) {
           </li>
         ))}
       </ul>
+    </Card>
+  );
+}
+
+/** A GP's bank accounts, each labelled with one of its funds on the register. */
+function GpBank({ gp }: { gp: string }) {
+  const names = useGpFundNames(gp);
+  return (
+    <Card className="p-5">
+      <BankAccounts org={gp} funds={names ?? []} />
     </Card>
   );
 }
