@@ -77,8 +77,35 @@ export function IncorporationFlow() {
     true,
   ];
 
-  const submit = () => {
-    const ref = `AF-${new Date().toISOString().slice(2, 4)}${new Date().toISOString().slice(5, 7)}-${String(100 + Math.floor(Math.random() * 900))}`;
+  const [sending, setSending] = useState(false);
+  const [sendError, setSendError] = useState<string | null>(null);
+  const submit = async () => {
+    // Saved for the Corporate team on the platform; a card payment continues on Stripe's payment page.
+    setSending(true);
+    setSendError(null);
+    let serverRef: string | null = null;
+    try {
+      const res = await fetch("/api/corporate/request", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ draft: d }) });
+      const j = (await res.json().catch(() => ({}))) as { ref?: string; url?: string; error?: string };
+      if (res.ok && j.url) {
+        storeDraft(null);
+        window.location.href = j.url;
+        return;
+      }
+      if (res.ok && j.ref) serverRef = j.ref;
+      // Not set up on this deployment (the demo): keep the request on this device, as before.
+      else if (res.status !== 503) {
+        setSendError(j.error ?? "Your request couldn't be sent. Try again.");
+        setSending(false);
+        return;
+      }
+    } catch {
+      setSendError("Your request couldn't be sent. Check your connection and try again.");
+      setSending(false);
+      return;
+    }
+    setSending(false);
+    const ref = serverRef ?? `AF-${new Date().toISOString().slice(2, 4)}${new Date().toISOString().slice(5, 7)}-${String(100 + Math.floor(Math.random() * 900))}`;
     const at = new Date().toISOString();
     const q = quote(d);
     saveFormation({
@@ -187,7 +214,10 @@ export function IncorporationFlow() {
                   Continue to {STEPS[d.step + 1].toLowerCase()} <ArrowRight size={15} />
                 </button>
               ) : (
-                <SubmitButton onSubmit={submit} pay={d.pay} />
+                <div>
+                  <SubmitButton onSubmit={submit} pay={d.pay} busy={sending} />
+                  {sendError && <p className="mt-2 text-[12.5px] text-negative">{sendError}</p>}
+                </div>
               )}
             </div>
           </main>
@@ -907,7 +937,7 @@ function Review({ d, set, go, words }: { d: Draft; set: (p: Partial<Draft>) => v
         {(
           [
             ["wire", "Bank transfer", "We email transfer details with your reference. Filing starts when funds arrive."],
-            ["card", "Card", "A secure card form opens after you submit. Card payments are not connected in this preview."],
+            ["card", "Card or bank account", "Stripe's secure payment page opens after you submit. Pay by card, or directly from a US bank account."],
           ] as const
         ).map(([v, a, b]) => (
           <label key={v} className="flex cursor-pointer items-start gap-3">
@@ -923,7 +953,7 @@ function Review({ d, set, go, words }: { d: Draft; set: (p: Partial<Draft>) => v
   );
 }
 
-function SubmitButton({ onSubmit, pay }: { onSubmit: () => void; pay: Draft["pay"] }) {
+function SubmitButton({ onSubmit, pay, busy }: { onSubmit: () => void; pay: Draft["pay"]; busy?: boolean }) {
   const [sure, setSure] = useState(false);
   return (
     <div className="flex items-center gap-4">
@@ -931,12 +961,12 @@ function SubmitButton({ onSubmit, pay }: { onSubmit: () => void; pay: Draft["pay
         The information is accurate
       </Tick>
       <button
-        disabled={!sure}
+        disabled={!sure || busy}
         onClick={onSubmit}
         className="flex h-11 items-center gap-2 rounded-[8px] px-6 text-[13.5px] font-semibold text-ink-900 disabled:opacity-35"
         style={{ background: "var(--tenant-accent)" }}
       >
-        Submit application{pay === "card" ? " and pay" : ""} <ArrowRight size={15} />
+        {busy ? "Sending…" : <>Submit application{pay === "card" ? " and pay" : ""}</>} <ArrowRight size={15} />
       </button>
     </div>
   );

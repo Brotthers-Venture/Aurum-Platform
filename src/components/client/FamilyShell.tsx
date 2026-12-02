@@ -14,7 +14,7 @@ import { FIRM } from "@/lib/firm-colors";
 import type { Brand } from "@/lib/brand";
 import type { Family } from "@/lib/wealth";
 
-export type PortalView = "wealth" | "overview" | "documents" | "banking" | "shares" | "onboarding" | "messages";
+export type PortalView = "wealth" | "overview" | "documents" | "banking" | "membership" | "shares" | "onboarding" | "messages";
 export type PortalRoom = { id: PortalView; label: string; badge?: number };
 
 const RAIL_KEY = "aurum-portal-rail-v1";
@@ -150,6 +150,7 @@ const ICON: Record<PortalView, (active: boolean) => ReactNode> = {
   documents: (a) => <HexGlyph color={FIRM.dataroom} size={15} active={a} />,
   onboarding: (a) => <HexGlyph color={FIRM.compliance} size={15} active={a} />,
   messages: (a) => <HexGlyph color={FIRM.communication} size={15} active={a} />,
+  membership: (a) => <HexGlyph color={FIRM.billing} size={15} active={a} />,
 };
 
 function RoomList({

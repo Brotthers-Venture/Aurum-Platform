@@ -3,6 +3,8 @@ import { Suspense } from "react";
 import { AppShell } from "@/components/shell/AppShell";
 import { BillingWorkspace, type BillingTab } from "@/components/billing/BillingWorkspace";
 import { reportingRate } from "@/lib/fx-server";
+import { LiveOrSample } from "@/components/orgs/Orgs";
+import { BillingDesk } from "@/components/billing/LiveBilling";
 
 export const metadata: Metadata = { title: "Treasury" };
 
@@ -21,5 +23,9 @@ export default function BillingPage({ searchParams }: { searchParams: Promise<{ 
 async function Billing({ searchParams }: { searchParams: Promise<{ tab?: string; filter?: string }> }) {
   const [{ tab, filter }, fx] = await Promise.all([searchParams, reportingRate()]);
   const t = tabs.includes(tab as BillingTab) ? (tab as BillingTab) : "overview";
-  return <BillingWorkspace key={`${t}-${filter ?? ""}`} tab={t} filter={filter} brlPerUsd={fx.rate} />;
+  return (
+    <LiveOrSample live={<BillingDesk />}>
+      <BillingWorkspace key={`${t}-${filter ?? ""}`} tab={t} filter={filter} brlPerUsd={fx.rate} />
+    </LiveOrSample>
+  );
 }

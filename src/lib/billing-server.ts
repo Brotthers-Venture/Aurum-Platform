@@ -1,0 +1,75 @@
+import "server-only";
+import { createClient } from "@supabase/supabase-js";
+import { SUPABASE_URL } from "@/lib/supabase/config";
+import { BankError, stripe } from "@/lib/bank-server";
+
+/**
+ * Billing on the server. Payment records are written with the server-only secret key, after checking with Stripe,
+ * so a browser can never mark a payment as paid. Neither secret ever reaches a browser.
+ */
+
+export function adminDb() {
+  const key = process.env.SUPABASE_SECRET_KEY;
+  if (!key || !SUPABASE_URL) throw new BankError("Payments aren't set up yet: the database's secret key is missing in Vercel.", 503);
+  return createClient(SUPABASE_URL, key, { auth: { persistSession: false, autoRefreshToken: false } });
+}
+
+export type Service = {
+  id: string;
+  solution: string;
+  name: string;
+  description: string;
+  amount: number;
+  currency: string;
+  interval: "month" | "quarter" | "year" | null;
+  active: boolean;
+};
+
+/** The Stripe customer for an organisation (shared with its bank connections). */
+export async function customerFor(org: string, email?: string) {
+  const db = adminDb();
+  const { data } = await db.from("bank_holders").select("stripe_customer").eq("org", org).maybeSingle();
+  if (data) return data.stripe_customer as string;
+  const c = await stripe<{ id: string }>("POST", "/customers", [
+    ["description", `Client ${org}`],
+    ["metadata[org]", org],
+    ...(email ? ([["email", email]] as [string, string][]) : []),
+  ]);
+  await db.from("bank_holders").insert({ org, stripe_customer: c.id });
+  return c.id;
+}
+
+const cents = (n: number) => String(Math.round(n * 100));
+
+/** Line items for Stripe Checkout, price given inline (no product setup needed in Stripe). */
+export function lineItems(lines: { name: string; amount: number; currency?: string; interval?: Service["interval"] }[]): [string, string][] {
+  return lines.flatMap((l, i) => {
+    const p = `line_items[${i}]`;
+    const out: [string, string][] = [
+      [`${p}[quantity]`, "1"],
+      [`${p}[price_data][currency]`, l.currency ?? "usd"],
+      [`${p}[price_data][unit_amount]`, cents(l.amount)],
+      [`${p}[price_data][product_data][name]`, l.name],
+    ];
+    if (l.interval) {
+      out.push([`${p}[price_data][recurring][interval]`, l.interval === "quarter" ? "month" : l.interval]);
+      if (l.interval === "quarter") out.push([`${p}[price_data][recurring][interval_count]`, "3"]);
+    }
+    return out;
+  });
+}
+
+export const origin = (req: Request) => {
+  const u = new URL(req.url);
+  return `${u.protocol}//${u.host}`;
+};
+
+export type CheckoutSession = {
+  id: string;
+  url: string;
+  status: "open" | "complete" | "expired";
+  payment_status: "paid" | "unpaid" | "no_payment_required";
+  mode: "payment" | "subscription";
+  customer: string | null;
+  subscription: string | null;
+};

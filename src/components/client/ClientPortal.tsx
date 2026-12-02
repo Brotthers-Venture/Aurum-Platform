@@ -14,6 +14,7 @@ import { TENANTS, clientFormations, isOnboardedClient } from "@/lib/parties";
 import { people as commsPeople } from "@/lib/comms";
 import { familyOf, loadTodos } from "@/lib/wealth";
 import type { WealthPageId } from "@/components/wealth/ui";
+import { Membership } from "@/components/billing/LiveBilling";
 import { FamilyShell, type PortalRoom } from "./FamilyShell";
 import { progress } from "@/lib/checklist";
 import { WealthPlatform } from "@/components/wealth/WealthPlatform";
@@ -56,7 +57,7 @@ const DOCS = [
 export function ClientPortal() {
   const { member, signedIn } = usePreviewRole();
   const pageBrand = useBrand().brand;
-  const [tab, setTab] = useState<"overview" | "documents" | "messages" | "wealth" | "onboarding" | "shares" | "banking">("wealth");
+  const [tab, setTab] = useState<"overview" | "documents" | "messages" | "wealth" | "onboarding" | "shares" | "banking" | "membership">("wealth");
   const [wealthPage, setWealthPage] = useState<WealthPageId>("overview");
   const lists = useChecklists() ?? [];
   if (member.party !== "client")
@@ -90,7 +91,18 @@ export function ClientPortal() {
   // Signed in to the database, a family connects its real bank accounts (Stripe); the sample banking stays in construction.
   const liveBanking = !!signedIn && member.id === signedIn.id;
   const hasBanking = liveBanking || (!inConstruction("banking") && firmOnly && ENTITIES.some((e) => e.clientOrg === member.org));
-  const view = tab === "wealth" && !family ? "overview" : tab === "shares" && !hasShares ? "overview" : tab === "banking" && !hasBanking ? "overview" : tab;
+  // A client of the platform's own firm (not a tenant's family) pays its membership through Stripe.
+  const liveMembership = liveBanking && !member.tenantId;
+  const view =
+    tab === "membership" && !liveMembership
+      ? "overview"
+      : tab === "wealth" && !family
+        ? "overview"
+        : tab === "shares" && !hasShares
+          ? "overview"
+          : tab === "banking" && !hasBanking
+            ? "overview"
+            : tab;
   const entities = [
     ...(FAMILY_ENTITIES[member.org] ?? []),
     ...forms
@@ -109,6 +121,7 @@ export function ClientPortal() {
         ]),
     ...(hasBanking ? [{ id: "banking" as const, label: "Banking" }] : []),
     ...(hasShares ? [{ id: "shares" as const, label: "Shares" }] : []),
+    ...(liveMembership ? [{ id: "membership" as const, label: "Membership" }] : []),
     ...(mine.length ? [{ id: "onboarding" as const, label: "Onboarding", badge: openItems }] : []),
     { id: "messages" as const, label: "Messages" },
   ];
@@ -163,7 +176,11 @@ export function ClientPortal() {
           rm={family?.rm}
           alerts={alerts}
         >
-          {view === "banking" ? (
+          {view === "membership" ? (
+            <div className="mx-auto max-w-[1120px]">
+              <Membership org={member.org} />
+            </div>
+          ) : view === "banking" ? (
             <div className="mx-auto max-w-[1120px]">
               <h1 className="mb-5 text-[24px] font-semibold tracking-[-0.02em] text-d-text">Banking</h1>
               {liveBanking ? <BankAccounts compact /> : <ClientBanking org={member.org} person={member.name} />}

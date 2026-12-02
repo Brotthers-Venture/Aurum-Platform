@@ -11,6 +11,7 @@ import { createOrg, readImage, updateOrg, useOrgs, getOrg, type Org, type OrgKin
 import { ActionButton, Card, GhostButton, ModuleHeader, Pill, Toast, field, fieldLabel, fmtDate, useToast } from "@/components/firm/kit";
 import { useEffect } from "react";
 import { BankAccounts } from "@/components/bank/BankAccounts";
+import { Membership } from "@/components/billing/LiveBilling";
 
 /* Organisations created on the platform: GPs (Fund Solution → GPs), multi-family office tenants (Tenants) and their
    clients. Signed in to the database these replace the sample lists; in the demo the sample lists stay. */
@@ -416,6 +417,11 @@ export function OrgProfile({ id }: { id: string }) {
       {(org.kind === "client" || org.kind === "gp") && (
         <Card className="p-5">
           <BankAccounts org={org.id} funds={org.kind === "gp" ? [] : undefined} />
+        </Card>
+      )}
+      {org.kind === "client" && !org.tenant_id && (
+        <Card className="p-5">
+          <Membership org={org.id} staffView />
         </Card>
       )}
       {org.kind === "tenant" && (
