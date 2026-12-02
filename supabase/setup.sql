@@ -2067,3 +2067,10 @@ grant select on payments to authenticated;
 drop policy if exists formations_read on formation_requests;
 create policy formations_read on formation_requests for select using (is_staff() or (org is not null and can_see_org(org)));
 grant select on formation_requests to authenticated;
+
+-- ════════ 20261202030000_billing_server_grants.sql ════════
+-- The payment routes run on the server with the database's secret (service_role) key. This project grants no table
+-- access by default, so the server key needs it spelled out, limited to the tables billing uses.
+grant usage on schema public to service_role;
+grant select, insert, update on public.billing_services, public.payments, public.formation_requests, public.bank_holders to service_role;
+grant select, insert on public.audit_log to service_role;
