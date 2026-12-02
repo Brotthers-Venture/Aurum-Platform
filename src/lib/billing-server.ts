@@ -72,4 +72,51 @@ export type CheckoutSession = {
   mode: "payment" | "subscription";
   customer: string | null;
   subscription: string | null;
+  payment_intent?: string | null;
 };
+
+type Db = ReturnType<typeof adminDb>;
+export type PaymentRow = {
+  id: string;
+  org: string | null;
+  service_id: string | null;
+  solution: string;
+  description: string;
+  amount: number;
+  currency: string;
+  mode: string;
+  status: string;
+  created_by: string | null;
+};
+
+/**
+ * Records what Stripe says about a Checkout session on its payment row: paid, still pending (a bank debit settles in
+ * a few days), not completed or failed. Used by the return page and by Stripe's notifications; safe to repeat.
+ */
+export async function settleSession(db: Db, s: CheckoutSession, failed = false): Promise<{ row: PaymentRow | null; status: string }> {
+  const { data } = await db.from("payments").select("*").eq("stripe_session", s.id).maybeSingle();
+  const row = data as PaymentRow | null;
+  const paid = s.status === "complete" && (s.payment_status === "paid" || (s.mode === "subscription" && !!s.subscription && s.payment_status !== "unpaid"));
+  const status = failed ? "failed" : paid ? "paid" : s.status === "expired" ? "canceled" : "pending";
+  if (!row) return { row, status };
+  if (row.status !== status && row.status !== "refunded") {
+    await db
+      .from("payments")
+      .update({
+        status,
+        stripe_subscription: s.subscription,
+        stripe_customer: s.customer ?? undefined,
+        stripe_payment_intent: s.payment_intent ?? undefined,
+        subscription_status: s.mode === "subscription" && paid ? "active" : undefined,
+        paid_at: paid ? new Date().toISOString() : null,
+      })
+      .eq("id", row.id);
+    if (paid) await audit(db, row.created_by, `Payment received: ${row.description}`, row.id, { amount: row.amount, org: row.org });
+    if (failed) await audit(db, row.created_by, `Payment failed: ${row.description}`, row.id, { amount: row.amount, org: row.org });
+  }
+  return { row, status };
+}
+
+export async function audit(db: Db, user: string | null, action: string, id: string, detail: Record<string, unknown>) {
+  await db.from("audit_log").insert({ user_id: user, action, object_type: "payment", object_id: id, detail });
+}

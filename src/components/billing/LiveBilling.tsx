@@ -37,7 +37,8 @@ type Payment = {
   email: string | null;
   created_at: string;
   paid_at: string | null;
-  reference: { formation?: string; method?: string };
+  reference: { formation?: string; method?: string; renewal_of?: string };
+  subscription_status: string | null;
 };
 type Formation = {
   ref: string;
@@ -81,11 +82,22 @@ function useServices(version = 0) {
   return services;
 }
 
-const statusTone = (s: string) => (s === "paid" ? "good" : s === "pending" ? "gold" : "neutral");
+const statusTone = (s: string) => (s === "paid" ? "good" : s === "pending" ? "gold" : s === "failed" ? "bad" : "neutral");
+/** A subscription that is still running at Stripe (paid for and not ended). */
+const running = (p: Payment) => p.status === "paid" && p.mode === "subscription" && !["canceled", "incomplete_expired", "unpaid"].includes(p.subscription_status ?? "");
+const SUB_STATUS: Record<string, [string, "good" | "warn" | "bad" | "neutral"]> = {
+  active: ["Active", "good"],
+  trialing: ["Active", "good"],
+  past_due: ["Payment overdue", "warn"],
+  unpaid: ["Unpaid", "bad"],
+  canceled: ["Ended", "neutral"],
+  incomplete_expired: ["Ended", "neutral"],
+  paused: ["Paused", "neutral"],
+};
 
 /* ───────────────────────── Treasury ───────────────────────── */
 
-const STATUS_LABEL: Record<string, string> = { paid: "Paid", pending: "Awaiting payment", canceled: "Not completed", failed: "Failed" };
+const STATUS_LABEL: Record<string, string> = { paid: "Paid", pending: "Awaiting payment", canceled: "Not completed", failed: "Failed", refunded: "Refunded" };
 
 /** The brand's primary button: its fill and its own ink, readable in both themes, also when disabled. */
 function Primary({ children, onClick, disabled, type = "button" }: { children: ReactNode; onClick?: () => void; disabled?: boolean; type?: "button" | "submit" }) {
@@ -167,8 +179,10 @@ export function BillingDesk({ tab = "overview" }: { tab?: string }) {
   const all = payments ?? [];
   const name = (p: Payment) => (p.org ? (clients?.find((c) => c.id === p.org)?.name ?? p.org) : (p.email ?? "Public request"));
   const paid = all.filter((p) => p.status === "paid");
-  const subs = paid.filter((p) => p.mode === "subscription");
+  const subs = all.filter(running);
+  const started = paid.filter((p) => p.mode === "subscription");
   const awaiting = all.filter((p) => p.status === "pending");
+  const failed = all.filter((p) => p.status === "failed");
   const transfers = formations.filter((f) => f.pay_method === "wire" && !f.payment_id);
   const refresh = () => setVersion((v) => v + 1);
 
@@ -218,6 +232,16 @@ export function BillingDesk({ tab = "overview" }: { tab?: string }) {
                       </td>
                     </tr>
                   ))}
+                  {failed.map((p) => (
+                    <tr key={p.id} className="border-b border-stone-100 last:border-0">
+                      <td className={cx(td, "w-[160px] whitespace-nowrap text-[var(--d-neg,#9A4422)]")}>Payment failed</td>
+                      <td className={cx(td, "text-ink-900")}>
+                        {name(p)} <span className="text-stone-500">· {p.description}</span>
+                      </td>
+                      <td className={cx(td, "num text-right text-ink-900")}>{money(p.amount, p.currency)}</td>
+                      <td className={cx(td, "w-[180px] text-right text-[12px] text-stone-500")}>Stripe retries the card automatically</td>
+                    </tr>
+                  ))}
                   {awaiting.map((p) => (
                     <tr key={p.id} className="border-b border-stone-100 last:border-0">
                       <td className={cx(td, "w-[160px] whitespace-nowrap text-stone-500")}>Awaiting payment</td>
@@ -228,7 +252,9 @@ export function BillingDesk({ tab = "overview" }: { tab?: string }) {
                       <td className={cx(td, "w-[180px] text-right text-[12px] text-stone-500")}>Started {day(p.created_at)}</td>
                     </tr>
                   ))}
-                  {payments && !transfers.length && !awaiting.length && <Empty cols={4}>Nothing is waiting. Payments and transfers to confirm appear here.</Empty>}
+                  {payments && !transfers.length && !awaiting.length && !failed.length && (
+                    <Empty cols={4}>Nothing is waiting. Payments and transfers to confirm appear here.</Empty>
+                  )}
                 </tbody>
               </table>
             </Card>
@@ -256,7 +282,7 @@ export function BillingDesk({ tab = "overview" }: { tab?: string }) {
           <table className="w-full text-[12.5px]">
             <thead>
               <tr className="border-b border-stone-200">
-                {["Client", "Plan", "Price", "Since"].map((h) => (
+                {["Client", "Plan", "Price", "Since", "Status"].map((h) => (
                   <th key={h} className={th}>
                     {h}
                   </th>
@@ -264,8 +290,9 @@ export function BillingDesk({ tab = "overview" }: { tab?: string }) {
               </tr>
             </thead>
             <tbody>
-              {subs.map((p) => {
+              {started.map((p) => {
                 const s = services?.find((x) => x.id === p.service_id);
+                const [label, tone] = SUB_STATUS[p.subscription_status ?? "active"] ?? [p.subscription_status ?? "Active", "neutral"];
                 return (
                   <tr key={p.id} className="border-b border-stone-100 last:border-0">
                     <td className={cx(td, "text-ink-900")}>
@@ -283,10 +310,13 @@ export function BillingDesk({ tab = "overview" }: { tab?: string }) {
                       <span className="text-stone-500">{s ? per(s.interval) : ""}</span>
                     </td>
                     <td className={cx(td, "num text-stone-600")}>{day(p.paid_at)}</td>
+                    <td className={td}>
+                      <Pill tone={tone}>{label}</Pill>
+                    </td>
                   </tr>
                 );
               })}
-              {payments && !subs.length && <Empty cols={4}>No active subscriptions. A family subscribes from Membership in its portal, or from a payment page you send.</Empty>}
+              {payments && !started.length && <Empty cols={5}>No active subscriptions. A family subscribes from Membership in its portal, or from a payment page you send.</Empty>}
             </tbody>
           </table>
         </Card>
@@ -320,6 +350,7 @@ function PaymentTable({ rows, name, empty }: { rows: Payment[]; name: (p: Paymen
               <td className={cx(td, "text-stone-600")}>
                 {p.description}
                 {p.mode === "subscription" && <span className="text-stone-400"> · subscription</span>}
+                {p.mode === "renewal" && <span className="text-stone-400"> · renewal</span>}
                 {isTransfer(p) && <span className="text-stone-400"> · bank transfer</span>}
               </td>
               <td className={cx(td, "num text-ink-900")}>{money(p.amount, p.currency)}</td>
@@ -337,7 +368,7 @@ function PaymentTable({ rows, name, empty }: { rows: Payment[]; name: (p: Paymen
 }
 
 function PaymentsView({ all, name, loaded }: { all: Payment[]; name: (p: Payment) => string; loaded: boolean }) {
-  const [filter, setFilter] = useState<"all" | "paid" | "pending" | "canceled">("all");
+  const [filter, setFilter] = useState<"all" | "paid" | "pending" | "failed" | "canceled">("all");
   const [solution, setSolution] = useState<"all" | Service["solution"]>("all");
   const rows = all.filter((p) => (filter === "all" || p.status === filter) && (solution === "all" || p.solution === solution));
   const chip = (on: boolean) =>
@@ -350,6 +381,7 @@ function PaymentsView({ all, name, loaded }: { all: Payment[]; name: (p: Payment
             ["all", "All"],
             ["paid", "Paid"],
             ["pending", "Awaiting payment"],
+            ["failed", "Failed"],
             ["canceled", "Not completed"],
           ] as const
         ).map(([id, label]) => (
@@ -371,7 +403,7 @@ function PaymentsView({ all, name, loaded }: { all: Payment[]; name: (p: Payment
       </div>
       <PaymentTable rows={rows} name={name} empty={loaded ? "No payments match." : "Loading…"} />
       <p className="text-[11.5px] text-stone-500">
-        Card and bank-account payments are confirmed with Stripe each time Treasury opens. A payment page not used within 24 hours shows as not completed.
+        Stripe notifies the platform of every payment, renewal, failed charge, cancellation and refund. A payment page not used within 24 hours shows as not completed.
       </p>
     </div>
   );
@@ -728,7 +760,7 @@ export function Membership({ org, staffView }: { org: string; staffView?: boolea
     };
   }, [org]);
   const plans = (services ?? []).filter((s) => s.active && s.solution === "multi-family");
-  const active = (payments ?? []).filter((p) => p.status === "paid" && p.mode === "subscription");
+  const active = (payments ?? []).filter(running);
   return (
     <div className="space-y-4">
       <div>
@@ -784,7 +816,7 @@ export function Membership({ org, staffView }: { org: string; staffView?: boolea
                   <td className="px-4 py-2.5 text-ink-900">{p.description}</td>
                   <td className="num px-4 py-2.5 text-right text-ink-900">{money(p.amount, p.currency)}</td>
                   <td className="px-4 py-2.5 text-right">
-                    <Pill tone={statusTone(p.status)}>{p.status === "paid" ? "Paid" : p.status === "pending" ? "Awaiting payment" : "Not completed"}</Pill>
+                    <Pill tone={statusTone(p.status)}>{STATUS_LABEL[p.status] ?? p.status}</Pill>
                   </td>
                 </tr>
               ))}
