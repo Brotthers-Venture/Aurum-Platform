@@ -8,6 +8,7 @@ import { usePreviewRole } from "@/components/admin/PreviewRole";
 import { ScopedMessages } from "@/components/comms/ScopedMessages";
 import { AURUM, PRESETS, brandVars, type Brand } from "@/lib/brand";
 import { useBrand } from "@/components/brand/BrandProvider";
+import { BankAccounts } from "@/components/bank/BankAccounts";
 import { STAGES, jurisdictions, type Formation } from "@/lib/formation";
 import { TENANTS, clientFormations, isOnboardedClient } from "@/lib/parties";
 import { people as commsPeople } from "@/lib/comms";
@@ -86,7 +87,9 @@ export function ClientPortal() {
   const firmOnly = brand.kind !== "mfo";
   // Blockchain and Banking are in construction: no Shares or Banking tab for any client yet.
   const hasShares = !inConstruction("blockchain") && firmOnly && TOKENS.some((t) => t.clientOrg === member.org && t.status === "Live");
-  const hasBanking = !inConstruction("banking") && firmOnly && ENTITIES.some((e) => e.clientOrg === member.org);
+  // Signed in to the database, a family connects its real bank accounts (Stripe); the sample banking stays in construction.
+  const liveBanking = !!signedIn && member.id === signedIn.id;
+  const hasBanking = liveBanking || (!inConstruction("banking") && firmOnly && ENTITIES.some((e) => e.clientOrg === member.org));
   const view = tab === "wealth" && !family ? "overview" : tab === "shares" && !hasShares ? "overview" : tab === "banking" && !hasBanking ? "overview" : tab;
   const entities = [
     ...(FAMILY_ENTITIES[member.org] ?? []),
@@ -163,7 +166,7 @@ export function ClientPortal() {
           {view === "banking" ? (
             <div className="mx-auto max-w-[1120px]">
               <h1 className="mb-5 text-[24px] font-semibold tracking-[-0.02em] text-d-text">Banking</h1>
-              <ClientBanking org={member.org} person={member.name} />
+              {liveBanking ? <BankAccounts compact /> : <ClientBanking org={member.org} person={member.name} />}
             </div>
           ) : view === "shares" ? (
             <div className="mx-auto max-w-[1120px]">

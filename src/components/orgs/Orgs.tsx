@@ -10,6 +10,7 @@ import { usePreviewRole } from "@/components/admin/PreviewRole";
 import { createOrg, readImage, updateOrg, useOrgs, getOrg, type Org, type OrgKind } from "@/lib/orgs-store";
 import { ActionButton, Card, GhostButton, ModuleHeader, Pill, Toast, field, fieldLabel, fmtDate, useToast } from "@/components/firm/kit";
 import { useEffect } from "react";
+import { BankAccounts } from "@/components/bank/BankAccounts";
 
 /* Organisations created on the platform: GPs (Fund Solution → GPs), multi-family office tenants (Tenants) and their
    clients. Signed in to the database these replace the sample lists; in the demo the sample lists stay. */
@@ -32,8 +33,7 @@ export function LiveOrSample({ live, children }: { live: ReactNode; children: Re
 }
 
 function OrgMark({ o, size = 40 }: { o: Org; size?: number }) {
-  if (o.brand.logo)
-    return <img src={o.brand.logo} alt="" style={{ height: size, maxWidth: size * 4 }} className="object-contain" />;
+  if (o.brand.logo) return <img src={o.brand.logo} alt="" style={{ height: size, maxWidth: size * 4 }} className="object-contain" />;
   return (
     <span
       className="flex items-center justify-center rounded-[8px] text-[13px] font-semibold"
@@ -325,13 +325,13 @@ export function OrgProfile({ id }: { id: string }) {
   if (live !== "live" || !org)
     return <Card className="px-6 py-10 text-center text-[13px] text-stone-600">This organisation isn&apos;t on the platform, or you don&apos;t have access to it.</Card>;
   const kindLabel = org.kind === "gp" ? "GP" : org.kind === "tenant" ? "Tenant" : "Client";
-  const back = org.kind === "gp" ? "/admin/fund/gps" : org.kind === "tenant" ? "/admin/tenants" : "/admin/tenants";
+  const back = org.kind === "gp" ? "/admin/fund/gps" : org.kind === "tenant" ? "/admin/tenants" : "/admin/multi-family";
   const d = org.details as Record<string, string | null>;
   return (
     <div className="space-y-6">
       <Toast text={toast} />
       <Link href={back} className="text-[12px] text-stone-500 hover:text-ink-900">
-        ← {org.kind === "gp" ? "GPs" : "Tenants"}
+        ← {org.kind === "gp" ? "GPs" : org.kind === "tenant" ? "Tenants" : "Families"}
       </Link>
       <div className="flex items-start justify-between gap-6">
         <div className="flex items-center gap-4">
@@ -413,6 +413,11 @@ export function OrgProfile({ id }: { id: string }) {
           </div>
         </Card>
       </div>
+      {org.kind === "client" && (
+        <Card className="p-5">
+          <BankAccounts org={org.id} />
+        </Card>
+      )}
       {org.kind === "tenant" && (
         <div>
           <div className="mb-2 text-[13px] font-semibold text-ink-900">Its clients</div>

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { Plus } from "lucide-react";
 import { useDesk } from "@/lib/desk";
 import { usePreviewRole } from "@/components/admin/PreviewRole";
@@ -358,12 +359,14 @@ export function FamiliesDesk() {
         <Card>
           <ul className="divide-y divide-stone-100">
             {mine.map((o) => (
-              <li key={o.id} className="flex items-center justify-between px-5 py-3">
-                <div>
-                  <div className="text-[13.5px] font-semibold text-ink-900">{o.name}</div>
-                  <div className="text-[12px] text-stone-500">{[o.legal_name, (o.details as { contactName?: string }).contactName].filter(Boolean).join(" · ")}</div>
-                </div>
-                <Pill tone={o.status === "Live" ? "good" : "gold"}>{o.status}</Pill>
+              <li key={o.id}>
+                <Link href={`/admin/organization/${o.id}`} className="flex items-center justify-between px-5 py-3 hover:bg-stone-50">
+                  <div>
+                    <div className="text-[13.5px] font-semibold text-ink-900">{o.name}</div>
+                    <div className="text-[12px] text-stone-500">{[o.legal_name, (o.details as { contactName?: string }).contactName].filter(Boolean).join(" · ")}</div>
+                  </div>
+                  <Pill tone={o.status === "Live" ? "good" : "gold"}>{o.status}</Pill>
+                </Link>
               </li>
             ))}
           </ul>
