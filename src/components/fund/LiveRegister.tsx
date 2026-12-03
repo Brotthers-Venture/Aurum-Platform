@@ -285,10 +285,10 @@ function FundForm({ initial, gp, onSaved, onCancel }: { initial?: LiveFund | nul
           </select>
         </Field>
         <Field label="Legal name" className="md:col-span-2">
-          <input className={field} value={d.name} onChange={set("name")} placeholder="e.g. Strelx Capital Fund I, L.P." autoFocus={!initial} />
+          <input className={field} value={d.name} onChange={set("name")} placeholder="e.g. Example Capital Fund I, L.P." autoFocus={!initial} />
         </Field>
         <Field label="Short name">
-          <input className={field} value={d.short} onChange={set("short")} placeholder="e.g. Strelx I" />
+          <input className={field} value={d.short} onChange={set("short")} placeholder="e.g. Example I" />
         </Field>
         <Field label="Structure">
           <select className={field} value={d.form} onChange={set("form")}>

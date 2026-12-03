@@ -7,6 +7,7 @@ import { fundById, INDICATIVE_BRL_USD } from "@/lib/data";
 import { clients as commClients, people as commPeople } from "@/lib/comms";
 import { date, moneyShort } from "@/lib/format";
 import { LiveGpPortal } from "@/components/fund/LivePortals";
+import { LiveOrSample } from "@/components/orgs/Orgs";
 
 export function generateStaticParams() {
   return gps.map((g) => ({ gpId: g.id }));
@@ -15,8 +16,18 @@ export function generateStaticParams() {
 export default function GpPortalLayout({ children, params }: { children: ReactNode; params: Promise<{ gpId: string }> }) {
   return (
     <Suspense fallback={<div className="h-dvh bg-[#e9e6e0]" />}>
-      <BrandedShell params={params}>{children}</BrandedShell>
+      <PortalFor params={params}>{children}</PortalFor>
     </Suspense>
+  );
+}
+
+/** Signed in to the database, a GP's portal shows its real records; otherwise the built-in sample managers. */
+async function PortalFor({ children, params }: { children: ReactNode; params: Promise<{ gpId: string }> }) {
+  const { gpId } = await params;
+  return (
+    <LiveOrSample live={<LiveGpPortal gpId={gpId} />}>
+      <BrandedShell params={params}>{children}</BrandedShell>
+    </LiveOrSample>
   );
 }
 
