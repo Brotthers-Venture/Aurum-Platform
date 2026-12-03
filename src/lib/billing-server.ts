@@ -73,6 +73,7 @@ export type CheckoutSession = {
   customer: string | null;
   subscription: string | null;
   payment_intent?: string | null;
+  customer_details?: { email?: string | null } | null;
 };
 
 type Db = ReturnType<typeof adminDb>;
@@ -111,10 +112,51 @@ export async function settleSession(db: Db, s: CheckoutSession, failed = false):
         paid_at: paid ? new Date().toISOString() : null,
       })
       .eq("id", row.id);
-    if (paid) await audit(db, row.created_by, `Payment received: ${row.description}`, row.id, { amount: row.amount, org: row.org });
+    if (paid) {
+      await audit(db, row.created_by, `Payment received: ${row.description}`, row.id, { amount: row.amount, org: row.org });
+      await paidEmail(row, s);
+    }
     if (failed) await audit(db, row.created_by, `Payment failed: ${row.description}`, row.id, { amount: row.amount, org: row.org });
   }
   return { row, status };
+}
+
+/** Tells the payer (and the firm's team, if an inbox is set) that a payment arrived. */
+async function paidEmail(row: PaymentRow & { email?: string | null }, s: CheckoutSession) {
+  const { sendMail, orgEmail, teamInbox, usd } = await import("@/lib/email-server");
+  const contact = await orgEmail(row.org);
+  const to = row.email || s.customer_details?.email || contact.email;
+  const facts: [string, string][] = [
+    ["For", row.description],
+    ["Amount", `${usd(row.amount, row.currency)}${s.mode === "subscription" ? " (renews automatically)" : ""}`],
+    ["Date", new Date().toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })],
+  ];
+  if (to)
+    await sendMail({
+      kind: "payment_received",
+      to,
+      subject: `Payment received: ${row.description}`,
+      body: [
+        contact.name ? `Dear ${contact.name},` : "Hello,",
+        s.mode === "subscription"
+          ? "Thank you. Your payment has been received and your subscription is active. The same payment method is charged automatically at each renewal."
+          : "Thank you. Your payment has been received. Please keep this email as your confirmation.",
+      ],
+      facts,
+      org: row.org,
+      object: { type: "payment", id: row.id },
+    });
+  const team = teamInbox();
+  if (team)
+    await sendMail({
+      kind: "team_payment_received",
+      to: team,
+      subject: `Paid: ${row.description} (${usd(row.amount, row.currency)})`,
+      body: [`${contact.name ?? to ?? "A client"} has paid.`],
+      facts,
+      org: row.org,
+      object: { type: "payment", id: row.id },
+    });
 }
 
 export async function audit(db: Db, user: string | null, action: string, id: string, detail: Record<string, unknown>) {

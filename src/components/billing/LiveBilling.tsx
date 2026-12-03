@@ -58,12 +58,13 @@ const per = (i: Service["interval"]) => (i ? ` / ${i}` : " one-off");
 const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "—");
 const SOLUTION = { "multi-family": "Multi-Family Office", corporate: "Corporate Solution" } as const;
 
-async function checkout(serviceId: string, org?: string): Promise<string> {
-  const res = await fetch("/api/billing/checkout", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ serviceId, org }) });
-  const j = (await res.json().catch(() => ({}))) as { url?: string; error?: string };
+async function checkoutFull(serviceId: string, org?: string, emailTo?: string) {
+  const res = await fetch("/api/billing/checkout", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ serviceId, org, emailTo }) });
+  const j = (await res.json().catch(() => ({}))) as { url?: string; error?: string; emailed?: { ok: boolean; error?: string } };
   if (!res.ok || !j.url) throw new Error(j.error ?? "Couldn't open the payment page");
-  return j.url;
+  return j as { url: string; emailed?: { ok: boolean; error?: string } };
 }
+const checkout = async (serviceId: string, org?: string) => (await checkoutFull(serviceId, org)).url;
 
 function useServices(version = 0) {
   const [services, setServices] = useState<Service[] | null>(null);
@@ -418,7 +419,7 @@ function PriceList({
 }: {
   services: Service[] | null;
   admin: boolean;
-  clients: { id: string; name: string; tenant_id: string | null }[];
+  clients: ClientOrg[];
   onChange: () => void;
   flash: (t: string) => void;
 }) {
@@ -667,8 +668,13 @@ function ServiceForm({ initial, onCancel, onSaved }: { initial?: Service; onCanc
 }
 
 /** A payment page for one client and one service, to send them (by email or message) until emails go out from the platform. */
-function PaymentLink({ services, clients, onCreated }: { services: Service[]; clients: { id: string; name: string; tenant_id: string | null }[]; onCreated: () => void }) {
+type ClientOrg = { id: string; name: string; tenant_id: string | null; details?: Record<string, unknown> };
+const contactOf = (c?: ClientOrg) => ((c?.details ?? {}) as { contactEmail?: string }).contactEmail ?? "";
+
+function PaymentLink({ services, clients, onCreated }: { services: Service[]; clients: ClientOrg[]; onCreated: () => void }) {
   const [org, setOrg] = useState("");
+  const [emailTo, setEmailTo] = useState("");
+  const [sent, setSent] = useState<string | null>(null);
   const [service, setService] = useState("");
   const [url, setUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -682,7 +688,11 @@ function PaymentLink({ services, clients, onCreated }: { services: Service[]; cl
         <div className="flex flex-wrap items-end gap-3">
           <label className="w-[240px]">
             <span className={fieldLabel}>Client</span>
-            <select className={field} value={org} onChange={(e) => (setOrg(e.target.value), setUrl(null), setCopied(false))}>
+            <select
+              className={field}
+              value={org}
+              onChange={(e) => (setOrg(e.target.value), setEmailTo(contactOf(mine.find((c) => c.id === e.target.value))), setUrl(null), setSent(null), setCopied(false))}
+            >
               <option value="">{mine.length ? "Choose…" : "No clients yet"}</option>
               {mine.map((c) => (
                 <option key={c.id} value={c.id}>
@@ -703,13 +713,21 @@ function PaymentLink({ services, clients, onCreated }: { services: Service[]; cl
               ))}
             </select>
           </label>
+          <label className="w-[260px]">
+            <span className={fieldLabel}>Email it to (optional)</span>
+            <input className={field} type="email" value={emailTo} onChange={(e) => setEmailTo(e.target.value)} placeholder="client@example.com" />
+          </label>
           <Primary
             disabled={!org || !service || busy}
             onClick={async () => {
               setBusy(true);
               setError(null);
+              setSent(null);
               try {
-                setUrl(await checkout(service, org));
+                const r = await checkoutFull(service, org, emailTo.trim() || undefined);
+                setUrl(r.url);
+                if (r.emailed?.ok) setSent(`Emailed to ${emailTo.trim()}.`);
+                else if (r.emailed) setError(`The page was created but the email didn't go: ${r.emailed.error ?? "unknown error"}. Copy the link instead.`);
                 onCreated();
               } catch (e) {
                 setError((e as Error).message);
@@ -718,7 +736,7 @@ function PaymentLink({ services, clients, onCreated }: { services: Service[]; cl
               }
             }}
           >
-            {busy ? "Creating…" : "Create payment page"}
+            {busy ? "Creating…" : emailTo.trim() ? "Create and email" : "Create payment page"}
           </Primary>
         </div>
         {url && (
@@ -732,6 +750,7 @@ function PaymentLink({ services, clients, onCreated }: { services: Service[]; cl
             </button>
           </div>
         )}
+        {sent && <p className="mt-2 text-[12.5px] text-[var(--d-pos,#2F6B4F)]">{sent}</p>}
         {error && <p className="mt-2 text-[12.5px] text-[#9A4422]">{error}</p>}
         <p className="mt-3 text-[11.5px] text-stone-500">Stripe&apos;s payment pages expire after 24 hours. The client can also subscribe from Membership in their portal.</p>
       </Card>

@@ -1,3 +1,6 @@
+import { after } from "next/server";
+import { AURUM } from "@/lib/brand";
+import { sendMail, teamInbox, usd } from "@/lib/email-server";
 import { BankError, fail, stripe } from "@/lib/bank-server";
 import { adminDb, lineItems, origin, type CheckoutSession } from "@/lib/billing-server";
 import { jurisdictionOf, quote, typeOf, type Draft } from "@/lib/formation";
@@ -39,7 +42,47 @@ export async function POST(req: Request) {
       org,
     });
     if (error) throw new Error(error.message);
-    if (d.pay !== "card") return Response.json({ ref, total: q.today });
+    const facts: [string, string][] = [
+      ["Reference", ref],
+      ["Company", company],
+      ["Entity", `${t.short}, ${j.name}`],
+      ["Total due today", usd(q.today)],
+    ];
+    // The applicant's confirmation and the team's notice go out after the reply, so the form isn't kept waiting.
+    const confirm = (payUrl?: string) =>
+      after(async () => {
+        await sendMail({
+          kind: "formation_received",
+          to: d.email,
+          subject: `We've received your request to form ${company} (${ref})`,
+          body: [
+            "Thank you. We have your request and our formation team will review it.",
+            payUrl
+              ? "If you haven't finished paying, you can use the secure payment link below. Nothing is filed until payment is received and an officer has reviewed your application."
+              : `To pay by bank transfer, our bank details will reach you in a separate email from formation@${AURUM.domain}, quoting reference ${ref}. Please confirm the details with us by phone before sending any money: we never change bank details by email.`,
+            "We'll be in touch if anything else is needed.",
+          ],
+          facts,
+          action: payUrl ? { label: "Complete payment", url: payUrl } : undefined,
+          org,
+          object: { type: "formation", id: ref },
+        });
+        const team = teamInbox();
+        if (team)
+          await sendMail({
+            kind: "team_formation_received",
+            to: team,
+            subject: `New formation request ${ref}: ${company}`,
+            body: [`From ${d.email}. Paying by ${d.pay === "card" ? "card" : "bank transfer"}.`],
+            facts,
+            action: { label: "Open in Treasury", url: `${origin(req)}/admin/treasury?tab=formations` },
+            object: { type: "formation", id: ref },
+          });
+      });
+    if (d.pay !== "card") {
+      confirm();
+      return Response.json({ ref, total: q.today });
+    }
     const session = await stripe<CheckoutSession>("POST", "/checkout/sessions", [
       ["mode", "payment"],
       ["customer_email", d.email],
@@ -65,6 +108,7 @@ export async function POST(req: Request) {
       .select("id")
       .single();
     if (pay) await db.from("formation_requests").update({ payment_id: pay.id }).eq("ref", ref);
+    confirm(session.url);
     return Response.json({ ref, total: q.today, url: session.url });
   } catch (e) {
     return fail(e);

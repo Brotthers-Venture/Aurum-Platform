@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Card, ModuleHeader, Pill } from "@/components/firm/kit";
 import { SUPABASE_URL, supabaseConfigured } from "@/lib/supabase/config";
 import { supabaseBrowser } from "@/lib/supabase/client";
+import { EmailStatus } from "@/components/admin/EmailStatus";
 
 type Status = { state: "checking" } | { state: "ok"; tables: number; policies: number; setup: string; compliance_desk?: boolean } | { state: "error"; message: string };
 
@@ -88,6 +89,7 @@ export function DatabaseStatus() {
           </tbody>
         </table>
       </Card>
+      {status.state === "ok" && <EmailStatus />}
     </div>
   );
 }
